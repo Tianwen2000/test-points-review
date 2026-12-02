@@ -1,0 +1,1592 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>测试点设计复习手册 · QA 面试自测</title>
+<!--
+  ============================================================================
+  测试点设计复习手册（单文件 / 零依赖 / 断网可用）
+  ----------------------------------------------------------------------------
+  【想加内容？只改一处】搜索下面的  MODULES  常量（脚本区第一节）
+  这是页面唯一的数据源：导航、清单、搜索、总进度全部由它生成，
+  不要在任何地方手写模块列表。脚本区顶部与数组末尾都留了说明和可复制模板。
+  进度不存在数据里，而是在 localStorage 的
+  "tp-review:v1:<模块id>:<测试点序号>" 这类 key 下，一条一个 key。
+  ============================================================================
+-->
+<style>
+    /* ==================== 基础与变量 ==================== */
+  :root{
+    --bg:#f5f6f8;
+    --panel:#ffffff;
+    --line:#e4e7ec;
+    --line-soft:#eef0f3;
+    --text:#1b1f24;
+    --muted:#5c6672;
+    --muted-2:#8b95a1;
+    --primary:#2563eb;
+    --primary-soft:#eff4ff;
+    --ok:#12883f;
+    --ok-soft:#f3faf5;
+    --danger:#c0392b;
+    --radius:14px;
+    --shadow:0 1px 2px rgba(16,24,40,.04), 0 1px 3px rgba(16,24,40,.05);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--bg);
+    color:var(--text);
+    font:15px/1.72 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    -webkit-font-smoothing:antialiased;
+    -webkit-text-size-adjust:100%;
+  }
+  button{font:inherit;color:inherit}
+  mark{background:#fff2b8;color:inherit;border-radius:3px;padding:0 1px}
+
+    /* ==================== 顶部栏 ==================== */
+  .topbar{
+    position:sticky;top:0;z-index:40;
+    background:rgba(255,255,255,.94);
+    backdrop-filter:saturate(180%) blur(10px);
+    border-bottom:1px solid var(--line);
+  }
+  .topbar-inner{max-width:1300px;margin:0 auto;padding:12px 22px 10px}
+  .top-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  .brand h1{margin:0;font-size:17px;font-weight:700;letter-spacing:.2px}
+  .brand p{margin:2px 0 0;font-size:12px;color:var(--muted);letter-spacing:.2px}
+  .spacer{flex:1 1 0}
+
+  .search{position:relative;flex:1 1 280px;max-width:360px;min-width:180px}
+  .search input{
+    width:100%;height:38px;padding:0 34px 0 34px;
+    border:1px solid var(--line);border-radius:10px;background:#fbfcfd;
+    font:inherit;font-size:14px;color:var(--text);outline:none;
+  }
+  .search input:focus{border-color:#9dbcf7;background:#fff;box-shadow:0 0 0 3px rgba(37,99,235,.10)}
+  .search input::placeholder{color:var(--muted-2)}
+  .search .s-icon{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--muted-2);pointer-events:none}
+  .search .s-clear{
+    position:absolute;right:6px;top:50%;transform:translateY(-50%);
+    width:24px;height:24px;border:0;border-radius:6px;background:transparent;
+    color:var(--muted);cursor:pointer;font-size:16px;line-height:1;
+  }
+  .search .s-clear:hover{background:#eef1f5}
+
+  .tools{display:flex;gap:8px;flex-wrap:wrap}
+  .btn{
+    height:34px;padding:0 12px;border:1px solid var(--line);border-radius:9px;
+    background:#fff;color:#33404f;font-size:13px;cursor:pointer;white-space:nowrap;
+    transition:background .12s ease,border-color .12s ease,color .12s ease;
+  }
+  .btn:hover{background:#f6f8fb;border-color:#d7dce4}
+  .btn.active{background:var(--primary-soft);border-color:#bcd1f8;color:#1d4ed8}
+  .btn.danger:hover{background:#fdf2f1;border-color:#efc9c4;color:var(--danger)}
+  .btn.tiny{height:28px;font-size:12px;padding:0 10px}
+
+  .progress-row{display:flex;align-items:center;gap:12px;margin-top:10px}
+  .bar{flex:1 1 auto;max-width:460px;height:6px;border-radius:99px;background:#dde2ea;overflow:hidden}
+  .bar i{display:block;height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#2563eb,#16a34a);transition:width .18s ease}
+  .prog-text{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+  .prog-text b{color:var(--text);font-weight:700}
+  .prog-pct{font-size:12px;color:#fff;background:#1f2a37;border-radius:99px;padding:1px 8px;font-variant-numeric:tabular-nums}
+
+    /* ==================== 布局 ==================== */
+  .layout{
+    max-width:1300px;margin:0 auto;padding:20px 22px 60px;
+    display:grid;grid-template-columns:250px minmax(0,1fr);gap:24px;align-items:start;
+  }
+  .sidebar{
+    position:sticky;top:112px;align-self:start;
+    max-height:calc(100vh - 136px);overflow:auto;
+    background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+    padding:8px;box-shadow:var(--shadow);
+  }
+  .side-head{
+    display:flex;align-items:center;justify-content:space-between;
+    padding:6px 8px 8px;font-size:12px;color:var(--muted-2);letter-spacing:.4px;
+  }
+  .side-close{display:none;width:26px;height:26px;border:0;background:#f1f3f6;border-radius:7px;cursor:pointer;color:var(--muted)}
+  .nav{display:flex;flex-direction:column;gap:2px}
+  .nav-item{
+    display:flex;align-items:center;gap:9px;width:100%;
+    padding:7px 8px;border:0;border-radius:9px;background:transparent;
+    text-align:left;cursor:pointer;
+  }
+  .nav-item:hover{background:#f6f8fb}
+  .nav-item.active{background:var(--primary-soft)}
+  .nav-item.active .nav-name{color:#1d4ed8;font-weight:700}
+  .nav-badge{
+    flex:0 0 auto;width:22px;height:22px;border-radius:7px;
+    display:grid;place-items:center;color:#fff;font-size:12px;font-weight:700;
+  }
+  .nav-main{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:4px}
+  .nav-name{font-size:13.5px;color:#2b3542;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.25}
+  .nav-bar{display:block;height:3px;border-radius:99px;background:#eceff3;overflow:hidden}
+  .nav-bar i{display:block;height:100%;border-radius:99px;transition:width .18s ease}
+  .nav-count{flex:0 0 auto;font-size:11px;color:var(--muted-2);font-variant-numeric:tabular-nums}
+
+  main{min-width:0}
+  .legend{
+    display:flex;flex-wrap:wrap;align-items:center;gap:6px;
+    margin:0 0 14px;font-size:12px;color:var(--muted);
+  }
+  .legend .hint{margin-left:auto;color:var(--muted-2)}
+  .lg{display:inline-block;font-size:11px;font-weight:600;line-height:18px;padding:0 6px;border-radius:4px;letter-spacing:.4px}
+
+    /* ==================== 模块卡片 ==================== */
+  .module{
+    background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+    margin-bottom:14px;box-shadow:var(--shadow);overflow:hidden;
+  }
+  .module-head{
+    display:flex;align-items:center;gap:12px;width:100%;
+    padding:14px 16px;border:0;background:transparent;text-align:left;cursor:pointer;
+  }
+  .module-head.static{cursor:default}
+  .module-head:not(.static):hover{background:#fafbfd}
+  .badge{
+    flex:0 0 auto;width:30px;height:30px;border-radius:9px;
+    display:grid;place-items:center;color:#fff;font-size:14px;font-weight:700;
+  }
+  .m-title{display:flex;flex-direction:column;gap:2px;min-width:0}
+  .m-name{font-size:15.5px;font-weight:700;letter-spacing:.2px}
+  .m-meta{font-size:12px;color:var(--muted-2);font-variant-numeric:tabular-nums}
+  .m-right{margin-left:auto;display:flex;align-items:center;gap:10px;flex:0 0 auto}
+  .m-pill{font-size:11.5px;color:var(--muted);background:#f3f5f8;border-radius:99px;padding:2px 9px;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .m-pill.full{background:var(--ok-soft);color:var(--ok)}
+  .chev{color:#a4adb9;transition:transform .16s ease;display:block}
+  .module.open .chev{transform:rotate(90deg)}
+  .module-body{display:none;padding:0 14px 12px}
+  .module.open .module-body{display:block}
+  .m-intro{
+    margin:0 0 8px;padding:9px 12px;border-radius:9px;
+    background:#f7f9fc;border-left:3px solid #cfd8e6;
+    font-size:13px;color:#4b5563;line-height:1.65;
+  }
+  .empty-line{margin:8px 10px;font-size:13px;color:var(--muted-2)}
+
+    /* ==================== 测试点条目：维度 + 加粗小标题 + 一句话结论 + 展开细节 ==================== */
+  .items{display:flex;flex-direction:column}
+  .item{
+    display:flex;align-items:flex-start;gap:10px;
+    padding:11px 10px;border-radius:10px;cursor:pointer;position:relative;
+  }
+  .item:hover{background:#f8fafc}
+  .item:focus-within{outline:2px solid #c3d7fb;outline-offset:1px}
+  .cb{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+  .box{
+    flex:0 0 auto;width:18px;height:18px;margin-top:3px;
+    border:1.5px solid #b9c2ce;border-radius:5px;background:#fff;
+    display:grid;place-items:center;color:#fff;
+  }
+  .box svg{opacity:0;transition:opacity .1s ease}
+  .item.done{background:var(--ok-soft)}
+  .item.done .box{background:var(--ok);border-color:var(--ok)}
+  .item.done .box svg{opacity:1}
+  .item.done .k{color:#3f4a57}
+  .item.done .s{color:#5a6472}
+  .item.done .detail{color:#7d8794}
+  .body{flex:1 1 auto;min-width:0}
+  .line1{display:block;font-size:14.5px;line-height:1.72;color:#21262d;word-break:break-word}
+  .k{font-weight:700;color:#111820}
+  .s{color:#242b33}
+  .detail{
+    display:block;margin-top:3px;font-size:13.5px;line-height:1.7;
+    color:#5b6572;word-break:break-word;
+  }
+
+  .dim{
+    display:inline-block;font-size:11px;font-weight:700;line-height:18px;
+    padding:0 5px;border-radius:4px;margin-right:6px;vertical-align:1px;
+    letter-spacing:.5px;white-space:nowrap;
+  }
+  .d1{background:#e8f0ff;color:#1d4ed8}   /* 功能 */
+  .d2{background:#fff3df;color:#a16207}   /* 边界 */
+  .d3{background:#fdeaea;color:#b91c1c}   /* 异常 */
+  .d4{background:#e3f6f7;color:#0f766e}   /* 网络 */
+  .d5{background:#f3e9ff;color:#7c3aed}   /* 安全 */
+  .d6{background:#edf1f5;color:#39465a}   /* 交互 */
+  .d7{background:#e7f7ee;color:#15803d}   /* 数据 */
+  .d8{background:#f2efe7;color:#7a6a4f}   /* 兼容 */
+  .d9{background:#e6f2ff;color:#0369a1}   /* 性能 */
+  .d10{background:#fdecf2;color:#9d174d}  /* 方法 */
+
+  .crumb{margin:0 0 10px}
+  .search-sum{margin:0 0 12px;font-size:13px;color:var(--muted)}
+  .search-sum b{color:var(--text)}
+  .blank{
+    background:var(--panel);border:1px dashed #d5dbe3;border-radius:var(--radius);
+    padding:36px 20px;text-align:center;color:var(--muted);
+  }
+  .blank strong{display:block;font-size:15px;color:var(--text);margin-bottom:6px}
+
+  footer{
+    max-width:1300px;margin:0 auto;padding:0 22px 48px;
+    color:var(--muted-2);font-size:12.5px;line-height:1.9;
+  }
+  footer code{background:#fff;border:1px solid var(--line);border-radius:5px;padding:0 4px;color:#4b5563}
+  footer kbd{
+    font:inherit;font-size:11.5px;border:1px solid var(--line);border-bottom-width:2px;
+    border-radius:5px;padding:0 5px;background:#fff;color:#4b5563;
+  }
+
+  /* 移动端浮动按钮 + 遮罩 */
+  .fab{display:none}
+  .mask{display:none;position:fixed;inset:0;background:rgba(15,23,42,.34);z-index:55}
+
+    /* ==================== 响应式 ==================== */
+  @media (max-width:980px){
+    .layout{grid-template-columns:1fr;gap:14px;padding:16px 14px 90px}
+    .sidebar{
+      position:fixed;top:0;left:0;bottom:0;width:286px;max-height:none;
+      border-radius:0;border:0;z-index:60;padding:12px 10px;
+      transform:translateX(-102%);transition:transform .18s ease;
+      box-shadow:8px 0 30px rgba(15,23,42,.16);
+    }
+    body.nav-open .sidebar{transform:none}
+    body.nav-open .mask{display:block}
+    .side-close{display:block}
+    .side-head{position:sticky;top:0;background:#fff;padding-bottom:10px}
+    .fab{
+      display:flex;align-items:center;gap:8px;
+      position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:50;
+      height:46px;padding:0 16px;border:0;border-radius:99px;
+      background:#1f2a37;color:#fff;font-size:13.5px;font-weight:600;
+      box-shadow:0 6px 18px rgba(15,23,42,.26);cursor:pointer;
+    }
+    .topbar{position:static}
+  }
+  @media (max-width:640px){
+    .topbar-inner{padding:10px 14px 8px}
+    .brand h1{font-size:15.5px}
+    .brand p{display:none}
+    .search{flex:1 1 100%;max-width:none;order:3}
+    .tools{gap:6px;flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px;-webkit-overflow-scrolling:touch}
+    .btn{height:32px;padding:0 10px;font-size:12.5px}
+    .progress-row{margin-top:8px}
+    .bar{max-width:none}
+    .line1{font-size:14px}
+    .detail{font-size:13px}
+    .module-head{padding:12px 12px}
+    .module-body{padding:0 8px 10px}
+    .item{padding:10px 6px}
+    .legend .hint{display:none}
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="top-row">
+      <div class="brand">
+        <h1>测试点设计复习手册</h1>
+        <p id="brandSub">正在加载模块…</p>
+      </div>
+      <div class="spacer"></div>
+      <div class="search">
+        <svg class="s-icon" width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <circle cx="7" cy="7" r="4.6" stroke="currentColor" stroke-width="1.6"/>
+          <path d="M10.6 10.6 14 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+        </svg>
+        <input id="search" type="search" placeholder="搜索关键词，如 断点续传 / 越权" autocomplete="off" spellcheck="false" aria-label="搜索测试点">
+        <button class="s-clear" id="clearQ" hidden aria-label="清空搜索">×</button>
+      </div>
+      <div class="tools">
+        <button class="btn" id="expandAll">展开全部</button>
+        <button class="btn" id="collapseAll">收起全部</button>
+        <button class="btn" id="toggleTodo" aria-pressed="false">仅未掌握</button>
+        <button class="btn danger" id="reset">重置进度</button>
+      </div>
+    </div>
+    <div class="progress-row">
+      <div class="bar"><i id="bar"></i></div>
+      <span class="prog-text" id="progText"><b>0</b> / 0 已掌握</span>
+      <span class="prog-pct" id="progPct">0%</span>
+    </div>
+  </div>
+</header>
+
+<div class="mask" id="mask"></div>
+
+<div class="layout">
+  <!-- 左侧模块导航（移动端为抽屉） -->
+  <aside class="sidebar" id="sidebar">
+    <div class="side-head">
+      <span>模块导航</span>
+      <button class="side-close" id="sideClose" aria-label="关闭导航">×</button>
+    </div>
+    <nav class="nav" id="nav"></nav>
+  </aside>
+
+  <!-- 右侧测试点清单 -->
+  <main>
+    <div class="legend" id="legend"></div>
+    <div id="content"></div>
+  </main>
+</div>
+
+<button class="fab" id="fab" aria-label="打开模块导航">
+  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+    <path d="M2 4h12M2 8h12M2 12h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+  </svg>
+  模块
+</button>
+
+<footer>
+  <p><strong>怎么读</strong>：每条测试点分两层——<b>加粗小标题 + 一句话结论</b>是面试要能脱口而出的部分，下面灰色小字是展开的细节（凭它证明你真的测过）。</p>
+  <p><strong>使用说明</strong>：点击任意一条即可标记「已掌握」，状态存在本机浏览器（localStorage），刷新 / 关页面都不会丢；清理浏览器数据或换浏览器会重置。</p>
+  <p><strong>快捷键</strong>：<kbd>/</kbd> 聚焦搜索框，<kbd>Esc</kbd> 清空搜索 / 关闭移动端导航。</p>
+  <p><strong>怎么加内容</strong>：用文本编辑器打开本文件，搜索 <code>const MODULES = [</code>（脚本区第一节），照着已有模块追加 <code>{ id, name, icon, points }</code> 对象即可；每条测试点是 <code>{ d, k, s, t }</code>——维度、加粗小标题、一句话结论、展开细节。导航 / 搜索 / 进度都会自动包含新内容。</p>
+</footer>
+
+<script>
+(function () {
+  'use strict';
+
+  /* =========================================================================
+     一、数据区：MODULES —— 全站唯一数据源
+     -------------------------------------------------------------------------
+     页面上的左侧导航、测试点清单、跨模块搜索、总进度，全部由这个数组生成，
+     其它地方没有任何写死的模块列表。改这里就等于改整站内容。
+
+     【一个模块长这样】
+       {
+         id: 'upload',              // 英文唯一标识，进度 key 靠它
+         name: '上传',              // 导航与标题显示名
+         icon: '传',                // 角标 1 个字（不写则取 name 首字）
+         color: '#2563eb',          // 角标底色（不写则自动取色）
+         intro: '一句话核心风险',     // 模块卡片顶部的一句话，可省略
+         points: [ { d, k, s, t }, ... ]
+       }
+
+     【一条测试点长这样】（这是全篇的质量标准，照着写）
+       {
+         d: '功能',                                  // 维度，见下
+         k: '上传格式白名单校验：',                    // 加粗小标题，以冒号结尾，前面带模块名
+         s: '只认白名单里的格式，改后缀伪装也拦得住。',  // 一句话结论，20~30 字，必须带句号
+         t: '选 .png/.jpg/.pdf 可正常上传；……'         // 展开细节，用分号串场景与提示文案
+       }
+       d 只能取：功能 / 边界 / 异常 / 网络 / 安全 / 交互 / 数据 / 兼容 / 性能 / 方法
+       k 是"面试时先说的那句"，s 是"一句话结论"，t 是"证明你测过的细节"。
+       k 建议前面带上模块名（如「上传大小上下限与数量」），这样单看标题就知道是哪块；
+       但模块名本身是多词并列的（登录 / 注册 / 鉴权、评论 / 点赞 / 收藏、角色 / 权限管理），
+       加了反而啰嗦，这类模块的标题就不加前缀 —— 好加就加，不自然就别硬套。
+       想省事也可以只写 { d, t }，页面会自动按老格式渲染。
+
+     【如何新增一个模块】
+       1. 复制数组里任意一个完整的 { ... }, 代码块（含首尾大括号和末尾逗号）；
+       2. 改 id（英文唯一）、name、icon；color 可删掉，会自动取色；
+       3. 在 points 里按上面格式写 5~8 条；
+       4. 保存刷新，导航 / 搜索 / 进度自动包含它，不用改任何其它代码。
+
+     【进度存在哪】
+       localStorage 的 key = 'tp-review:v1:' + 模块id + ':' + 测试点序号（从 0 开始），
+       例如 tp-review:v1:upload:3 —— 一条一个 key。
+       所以增删模块、调整别的模块，都不会动到你已有的勾选；
+       唯一的例外：在某个模块「中间」插入测试点，会让该模块后面的序号错位。
+     ========================================================================= */
+  const MODULES = [
+
+    /* ==================== 01 登录 / 注册 / 鉴权 ==================== */
+    {
+      id: 'auth', name: '登录 / 注册 / 鉴权', icon: '登', color: '#7c3aed',
+      intro: '核心风险：进不去（体验）、谁都能进（安全）、进去了但身份不对（越权 / 会话）。',
+      points: [
+        { d: '功能', k: '三种登录方式：', s: '验证码、账密、三方都能登，登完能回原页。', t: '手机号验证码、账号密码、微信 / Apple 均登录成功；登录后回跳来源页，杀进程重进仍是登录态。' },
+        { d: '功能', k: '三方登录与账号绑定：', s: '一个手机号只能对一个账号，绑定冲突要能合并或换绑。', t: '微信 / Apple 首次登录自动注册并引导绑定手机号；同一手机号再绑另一个微信号时提示「该手机号已绑定其他账号」并提供换绑 / 合并入口；解绑最后一种登录方式前必须先绑手机号，否则提示「请先绑定手机号」；Apple 隐藏邮箱（private relay）用户也能正常注册与找回；换手机号后旧号登录进的是新账号，不能串数据。' },
+        { d: '边界', k: '账号格式边界：', s: '各种非法账号要逐字段提示，不能统一报「登录失败」。', t: '手机号 10 / 11 / 12 位、带 +86 或空格、邮箱缺 @、大小写与首尾空格，逐项给出字段级错误。' },
+        { d: '边界', k: '验证码与密码规则：', s: '过期、复用、试错都有防护，前后台规则一致。', t: '验证码错误 / 过期（5 分钟）/ 已使用，各提示对应原因；连错 5 次触发图形验证码或锁定，防撞库；密码 7/8/20/21 位临界与强度校验，注册登录规则一致。' },
+        { d: '异常', k: '账号异常态：', s: '未注册、重复注册、冻结、短信故障都要有专属文案。', t: '每种情况给出专属提示与下一步引导（「去注册」「联系客服」），不能一律报系统错误。' },
+        { d: '安全', k: 'token 与会话：', s: '过期能续、退出即清、密码不明文。', t: 'token 过期返回 401，前端静默刷新或跳登录并带回跳地址；退出清除本地 token，返回键回不到已登录页；密码不明文传输 / 存储，日志不打印验证码。' },
+        { d: '安全', k: '合规与授权：', s: '协议必须主动勾选，权限不能强制索取。', t: '隐私协议未勾选不可登录；通讯录 / 定位等权限拒绝后核心功能仍可用；注销入口可达。' },
+        { d: '网络', k: '弱网重试：', s: '重试不能产生多余会话和多个有效 token。', t: '超时重试不重复创建会话、不产生多条登录日志；切网后仍能完成登录，不出现「已登录但接口全 401」的中间态。' },
+        { d: '交互', k: '倒计时与键盘：', s: '按钮防连点，键盘不能挡住输入框。', t: '60s 倒计时内按钮置灰；键盘弹起不遮挡输入框与登录按钮；三方授权取消后回原页不白屏、不卡在 loading。' }
+      ]
+    },
+
+    /* ==================== 02 客户端专项（iOS / Android） ==================== */
+    {
+      id: 'client', name: '客户端专项（iOS / Android）', icon: '端', color: '#15803d',
+      intro: '核心风险：装不上 / 起不来（闪退）、权限被拒后不可用、机型与系统差异破版、升级丢数据、UI 与设计稿不一致。',
+      points: [
+        { d: '功能', k: '客户端安装与卸载重装：', s: '装得上、起得来，卸载重装的数据状态符合设计。', t: 'TestFlight / 企业分发 / 应用商店三种渠道都能安装并启动；覆盖升级（旧版覆盖安装）与全新安装两条路径；卸载重装后登录态、本地缓存、会员权益的表现符合设计（该恢复的恢复，该清的清）；安装包签名有效，证书过期装不上。' },
+        { d: '安全', k: '客户端权限申请：', s: '权限在用到的那一刻申请，拒绝了核心功能仍可用。', t: '相机 / 相册 / 麦克风 / 通知 / 网络（国行首次联网弹窗）都在实际使用时申请，不是启动就弹；拒绝后给引导文案并可跳系统设置；拒绝权限后浏览等核心功能仍可用；权限被系统回收后再次使用有兜底提示。' },
+        { d: '兼容', k: '客户端机型与系统适配：', s: '小屏、大屏、iPad、新系统都不能破版。', t: 'iPhone SE / 主流机型 / iPad（含分屏）布局不错位、不遮挡、可滚动；iOS 当前版本与 N-2 旧版本都能启动；深色模式、动态字体、横竖屏切换正常；刘海与灵动岛安全区适配；国行网络权限弹窗等本地化差异单独验证。' },
+        { d: '异常', k: '客户端闪退与崩溃归因：', s: '闪一下不能只说偶现，要拿到可读堆栈。', t: '崩溃能被 SDK 捕获并上报（机型、系统、版本、堆栈、操作路径）；dSYM 符号化后堆栈可读；高频路径（大图上传、分享返回、后台唤醒）专项复现；ANR / 卡死有独立监控；版本上线后 24 小时内崩溃率可与上一版对比。' },
+        { d: '数据', k: '客户端本地数据与缓存：', s: '升级、换机、清缓存不能丢关键数据。', t: '版本升级后草稿、登录态、离线内容保留；清理缓存不清登录态与未同步内容；iCloud 或换机迁移后关键数据能恢复；本地数据库迁移（新增字段、类型变更）不崩不丢；存储占用有上限，不随时间无限增长。' },
+        { d: '功能', k: '客户端分享与跳转回流：', s: '跳到别的 App 再回来，页面不能白屏或丢状态。', t: '分享到微信 / 相册 / 第三方后返回，原页面状态保留（不重新加载、不丢草稿）；从通知或深链进入能落到正确页面；后台被杀后恢复到最后浏览位置；iPad 分屏拖动不重启会话。' },
+        { d: '交互', k: 'UI 走查与设计一致性：', s: '提测过半就先过一遍设计稿，别等测完才发现全错。', t: '主流程页面与 Figma 设计稿逐项对比（间距、字号、颜色、圆角、图标）；空态 / 加载态 / 错误态 / 超长文案都有设计；浅色与深色模式各走一遍；辅助功能大字号下不截断；走查问题整理成清单交设计与开发确认。' }
+      ]
+    },
+
+    /* ==================== 03 版本更新 ==================== */
+    {
+      id: 'update', name: '版本更新', icon: '版', color: '#1d4ed8',
+      intro: '核心风险：版本号比错、强制更新锁死用户、升级丢数据、平台合规。',
+      points: [
+        { d: '功能', k: '更新检测与安装：', s: '能检测到新版，装完版本号对得上。', t: '弹窗展示版本号、包大小、更新说明；强制 / 非强制按配置生效；安装后「关于」页版本号一致。' },
+        { d: '功能', k: '灰度放量与回滚：', s: '新版本按比例放量，出问题要能立刻止损。', t: '按用户 id / 城市 / 渠道分批放量（1% → 10% → 100%），同一用户多次检查版本结果稳定、不来回跳；后台开关能立刻停止放量；已升级用户可被引导降级或热修；灰度命中用户在白名单里能看到灰度标识，方便客服定位问题版本。' },
+        { d: '边界', k: '更新版本号比较：', s: '1.9 和 1.10 要按数字比，不能按字符串比。', t: '按数字段比较（1.9.0 < 1.10.0），兼容 v 前缀与 4 段版本；跨多版本升级走增量还是全量正确。' },
+        { d: '异常', k: '更新下载与校验失败：', s: '断网、空间不足、包损坏都要能重试。', t: '断网、存储不足、MD5 校验失败都有提示并可重试；下载中 kill App 支持断点续传。' },
+        { d: '异常', k: '更新强更锁死：', s: '强更不能跳过，但检测失败不能把用户关在门外。', t: '强制更新不可跳过、不可用旧版本；检测接口不可用时提供重试与退出，不能死循环。' },
+        { d: '安全', k: '更新平台规则：', s: 'iOS 只能跳 App Store，热更不能下发代码。', t: 'iOS 跳 App Store，不引导第三方下载；Android 处理未知来源安装引导；热更新不得下发可执行代码。' },
+        { d: '数据', k: '更新升级不丢数据：', s: '升级后草稿和登录态都还在。', t: '数据库迁移不丢数据（草稿、登录态、离线消息）；升级清理缓存但不清登录态。' },
+        { d: '数据', k: '双环境一致性：', s: '测试环境与生产环境的配置、数据、权限不能漂移。', t: '同一份配置在测试 / 生产两套环境的差异有清单且可解释（域名、密钥、规格除外）；灰度发布前用同一版本包在测试环境验证；两套环境权限边界一致，测试环境不能越权影响生产数据；页面上的环境标识清晰，避免误操作生产。' },
+      ]
+    },
+
+    /* ==================== 04 设置 / 个人中心 ==================== */
+    {
+      id: 'profile', name: '设置 / 个人中心', icon: '设', color: '#059669',
+      intro: '核心风险：改了不生效 / 只在一处生效、注销与换绑的合规、开关假保存。',
+      points: [
+        { d: '功能', k: '资料修改生效：', s: '改完立刻生效，并且各处同步。', t: '头像昵称性别生日修改后即时生效，并在评论区 / 消息页同步；换绑手机号邮箱需原凭证验证。' },
+        { d: '边界', k: '昵称与头像限制：', s: '长度、emoji、敏感词、图片规格都要卡住。', t: '昵称 1 / 上限 / 上限 +1、emoji、特殊字符、敏感词拦截；头像格式大小限制，裁剪后不变形不模糊。' },
+        { d: '异常', k: '失败回滚：', s: '改失败要退回原样，不能改一半。', t: '头像上传失败回滚原头像；换绑中途取消不改变原绑定；验证码错误 / 过期明确提示且不异常扣次数。' },
+        { d: '安全', k: '注销与二次验证：', s: '注销要有冷静期，敏感操作要再验一次。', t: '注销二次确认 + 冷静期（7 天）可撤销，数据按合规删除或匿名化；改密码后其他设备强制下线；敏感操作二次验证。' },
+        { d: '安全', k: '隐私可见性与黑名单：', s: '谁能看我的资料、能不能被搜到，开关要真生效。', t: '手机号、生日、动态的可见范围（公开 / 仅好友 / 私密）切换后立即生效，用他人视角确认看不到；关闭「允许通过手机号找到我」后，搜索与推荐里确实搜不到；拉黑后对方看不到我的动态、不能评论私信；换设备登录后隐私设置仍然保持。' },
+        { d: '数据', k: '多端与本地持久化：', s: '一处修改处处同步，设置跟着账号走。', t: '资料修改后各处头像昵称同步（缓存刷新）；设置项（深色模式、字号、通知）本地持久化且多端一致。' },
+        { d: '交互', k: '开关假保存：', s: '开关要真保存，弱网失败要弹回原状态。', t: '开关即时保存并有 toast，失败回滚开关；退出登录二次确认；深色模式切换不闪白不丢页面。' }
+      ]
+    },
+
+    /* ==================== 05 推送通知 ==================== */
+    {
+      id: 'push', name: '推送通知', icon: '推', color: '#b45309',
+      intro: '核心风险：该到的没到（离线 / token 失效 / 厂商通道）、不该到的猛到（骚扰 / 合规）。',
+      points: [
+        { d: '功能', k: '推送多通道触达：', s: '站内信、推送、短信、邮件都能按配置送到。', t: '各通道按配置触达，标题、正文、落地页正确；点击通知能打开对应详情（含冷启动）。' },
+        { d: '边界', k: '推送长度与批量：', s: '内容要截断，批量不能重复打扰。', t: '超长标题 / 内容按规则截断；10 万用户分批且同一用户只收一条；免打扰时段（22:00-8:00）不推营销消息。' },
+        { d: '安全', k: '推送授权与退订：', s: '权限别硬要，营销必须能退订。', t: '推送权限申请时机合理（非启动即弹），拒绝后不再骚扰；营销需 opt-in 且可退订；iOS 关通知时降级站内信。' },
+        { d: '网络', k: '推送离线与失效 token：', s: '离线补推不重复，失效设备要及时清。', t: '离线进队列，上线补推且不重复；卸载重装产生的无效 token 要清理，避免到达率骤降。' },
+        { d: '数据', k: '推送已读与统计：', s: '推送和站内信一致，统计不能注水。', t: '内容与站内信一致、已读同步；多端按策略推送（全部 / 最近活跃）；到达、点击统计与实际一致。' },
+        { d: '交互', k: '推送前台与 deeplink：', s: '前台别弹横幅，点通知不能跳错页。', t: '前台按设计展示应用内提示；deeplink 参数不丢、不跳错页；通知中心可一键已读。' },
+        { d: '兼容', k: '推送厂商通道到达率：', s: '各厂商通道都要验，杀进程也要能收到。', t: 'APNs、FCM、华为 / 小米 / OPPO / vivo、鸿蒙、Web Push 到达率验证；Android 杀进程后厂商通道仍可送达。' }
+      ]
+    },
+
+    /* ==================== 06 数据同步 / 多端 ==================== */
+    {
+      id: 'sync', name: '数据同步 / 多端', icon: '同', color: '#65a30d',
+      intro: '核心风险：冲突覆盖丢数据、部分成功不回滚、旧数据覆盖新数据、切号串数据。',
+      points: [
+        { d: '功能', k: '同步跨端最终一致：', s: 'A 端改完，B 端刷新或实时就能看到。', t: 'A 端修改后 B 端刷新或实时更新，最终一致；离线编辑联网后自动合并上传，不丢内容。' },
+        { d: '边界', k: '同步冲突策略：', s: '两端同时改同一字段，规则必须明确且不丢数据。', t: '1 万条同步的分批与耗时；冲突策略（后写覆盖 / 字段级合并 / 提示冲突）明确，不能悄悄丢数据。' },
+        { d: '异常', k: '同步部分成功：', s: '10 条只成功 3 条，要能重试且不重复。', t: '断网、部分成功要有重试与幂等，不产生重复数据；服务端已删除的数据本地不能「复活」。' },
+        { d: '数据', k: '同步乱序覆盖：', s: '旧版本的数据不能盖掉新版本。', t: '用版本号 / 服务端时间戳解决乱序；客户端改系统时间不影响判定；高频修改最终值正确。' },
+        { d: '安全', k: '同步越权与本地加密：', s: '不能拉别人的数据，本地敏感数据要加密。', t: '同步接口鉴权；token、聊天记录加密存储；换账号后本地缓存不串数据。' },
+        { d: '数据', k: '同步可对账：', s: '本地和服务端要能核对条数与字段。', t: '有定时对账任务（如每天一次）比对条数与关键字段，差异超阈值告警；支持全量拉取修复与增量补偿两条路径；多端未读数、草稿、已读状态一致；本地删了服务端没删时按「服务端为准」或墓碑标记处理，数据不能复活。' }
+      ]
+    },
+
+    /* ==================== 07 推荐信息流 / 广告 ==================== */
+    {
+      id: 'feed', name: '推荐信息流 / 广告', icon: '荐', color: '#c026d3',
+      intro: '核心风险：重复推荐、刷新错位、广告不可辨识、下架内容还能点开、曝光口径不一致。',
+      points: [
+        { d: '功能', k: '信息流加载与分页：', s: '首屏快、刷新换一批、到底有提示。', t: '首屏条数固定、下拉刷新换一批、上拉加载更多；到底显示「没有更多了」；刷新后回到顶部且保留当前 tab 状态。' },
+        { d: '数据', k: '推荐去重与多样性：', s: '同一条内容不能反复刷到。', t: '连续刷新不重复出现同一条；同一作者连续出现要控制密度；已读 / 不感兴趣的内容降权；冷启动用户有兜底内容，不能空白。' },
+        { d: '交互', k: '广告标识与关闭：', s: '广告要标出来，关掉就别再来。', t: '广告卡片有「广告」标识与来源；可关闭并选「不感兴趣」，关闭后同类广告不再出现；广告与自然内容样式有区分，不能误导点击。' },
+        { d: '异常', k: '内容下架与空态：', s: '内容没了要移除或提示，不能点进去 404。', t: '内容被删 / 下架后卡片移除或显示「内容已删除」；点击失效卡片给提示而不是白屏；无内容时展示空态与推荐关注。' },
+        { d: '网络', k: '弱网与图片加载：', s: '弱网先给骨架，别给白屏。', t: '弱网下骨架屏 / 占位图，不出现大片空白；图片懒加载失败有占位并可重试；切网后自动重试，不重复插入卡片。' },
+        { d: '数据', k: '曝光与点击埋点：', s: '曝光口径要统一，重复曝光要去重。', t: '曝光定义（可见面积 ≥50%、停留 ≥1s）全端一致；同一卡片一次浏览只计一次曝光；点击能归因到卡片位置、内容 id、推荐请求 id。' },
+        { d: '安全', k: '低质与违规内容：', s: '标题党、导流、诱导分享要限流。', t: '标题党、引流二维码、诱导分享、虚假宣传要降权或拦截；未成年人模式下过滤不适龄内容；举报入口可达且处理结果可回执。' }
+      ]
+    },
+
+    /* ==================== 08 搜索 ==================== */
+    {
+      id: 'search', name: '搜索', icon: '搜', color: '#0d9488',
+      intro: '核心风险：搜不到 / 搜错、乱序覆盖（后发先至）、越权搜到别人的内容、注入。',
+      points: [
+        { d: '功能', k: '搜索召回与排序：', s: '精确、模糊、拼音都要搜得到，结果相关且高亮。', t: '精确 / 模糊 / 拼音首字母 / 同义词都能召回，按相关度排序，命中词高亮；搜索词与结果明显不相关即为缺陷。' },
+        { d: '数据', k: '搜索索引时效：', s: '刚发布的内容要能搜到，删改下架后也要及时消失。', t: '发布 / 编辑后 1 分钟内可被搜到（要有明确 SLA，不能是「等一会儿」）；删除、下架、改为私密后结果里不再出现，点旧链接提示「内容已删除」；审核中的内容不进索引；繁简、全半角、大小写变体要能互相搜到。' },
+        { d: '边界', k: '搜索极端关键词：', s: '空、超长、特殊字符、注入串都不能崩、不能注入。', t: '空搜索、纯空格、单字符、200 字超长词、emoji、% _ *、\' or 1=1、<script> 均不报错、不注入、不返回全量数据。' },
+        { d: '异常', k: '搜索空态与失败态：', s: '没结果给建议，搜失败保留输入可重试。', t: '无结果展示空态 + 推荐词 / 纠错提示（「你是不是想搜 XX」）；5xx 或超时展示「搜索失败，请重试」并保留已输入关键词。' },
+        { d: '网络', k: '搜索防抖与乱序：', s: '后发先至的旧响应必须丢弃。', t: '联想词防抖约 300ms；快速输入时旧响应不能覆盖新结果；弱网有 loading / 骨架屏且可取消。' },
+        { d: '安全', k: '搜索越权与敏感词：', s: '无权限的内容搜不出来，敏感词要过滤。', t: '历史 / 建议不泄露他人隐私；未公开、无权限内容不出现在结果里（校验必须在服务端）；敏感词结果过滤或折叠提示。' },
+        { d: '数据', k: '搜索时条件与结果一致：', s: '关键词、筛选、翻页三者不能互相打架。', t: '切换筛选或 tab 后关键词与条件同时生效，结果数与角标一致；翻页不重复不遗漏；点结果进详情与列表项一致。' },
+        { d: '交互', k: '搜索输入体验与转义：', s: '输入法组词时别发请求，搜索词必须转义。', t: '一键清空、回车搜索、历史热搜回填可用；<img onerror=...> 必须转义展示；中文输入法 composition 期间不触发搜索。' }
+      ]
+    },
+
+    /* ==================== 09 列表 / 分页 / 下拉刷新 ==================== */
+    {
+      id: 'list', name: '列表 / 分页 / 下拉刷新', icon: '列', color: '#0284c7',
+      intro: '核心风险：重复 / 漏项（分页错位）、重复请求、请求乱序覆盖、长列表性能。',
+      points: [
+        { d: '功能', k: '列表加载与刷新：', s: '首屏、加载更多、下拉刷新都要正常。', t: '首屏加载、上拉加载、下拉刷新正常；新数据插顶部且不重复；刷新后页码与筛选条件按设计保留或重置。' },
+        { d: '边界', k: '列表空页与最后一页：', s: '0 条、1 条、正好一页、最后一页都要单独看。', t: '0 条展示空态；1 条；刚好等于一页（20 条）时是否还请求下一页；最后一页显示「没有更多了」且不再请求。' },
+        { d: '异常', k: '列表失败与重复请求：', s: '失败不清空数据，快速滑动不能重复请求。', t: '失败展示错误态 + 重试且不清空已有数据；快速滑到底不重复请求（loading 锁）；快速切 tab 旧结果不覆盖新数据。' },
+        { d: '网络', k: '列表乱序响应：', s: '第 3 页先回，也不能把列表打乱。', t: '弱网骨架屏 / loading，超时有提示；切网自动重试一次；分页响应乱序不导致列表错位。' },
+        { d: '数据', k: '列表分页错位：', s: '翻页时有增删，offset 分页会重复或漏项。', t: '这类场景要用游标（cursor）分页验证；列表中删除 / 编辑后总数与列表同步。' },
+        { d: '交互', k: '列表触底与位置保持：', s: '自动加载按设计来，返回列表不要跳顶部。', t: '滚动到底自动加载与「点击加载更多」按设计生效；从详情返回保持滚动位置；下拉刷新阈值与回弹正常。' },
+        { d: '兼容', k: '列表触底事件与性能：', s: '各端触底都要能触发，长列表不能卡。', t: 'iOS 橡皮筋、Android 嵌套滚动、小程序 scroll-view 触底都能触发；1000+ 条滚动不卡（虚拟列表）、内存不持续增长。' }
+      ]
+    },
+
+    /* ==================== 10 排行榜 / 榜单 ==================== */
+    {
+      id: 'rank', name: '排行榜 / 榜单', icon: '榜', color: '#ca8a04',
+      intro: '核心风险：同分排序跳变、截断错位、结算期还能刷分、刷榜作弊、榜单空窗。',
+      points: [
+        { d: '功能', k: '榜单口径与展示：', s: '日榜周榜总榜，规则要先说清。', t: '日榜 / 周榜 / 总榜的统计口径与刷新时间明确；名次、头像、昵称、分数、升降箭头正确；前三名有特殊样式但不影响信息读取。' },
+        { d: '边界', k: '并列与截断边界：', s: '同分怎么排、第 100 名怎么截，要有规则。', t: '同分按先达成者优先或 ID 兜底，规则稳定不跳变；只展示前 100 名，第 100 与第 101 名截断正确；0 分用户是否上榜按规则执行。' },
+        { d: '数据', k: '实时性与结算：', s: '分数变了多久上榜，结算期间要只读。', t: '分数变化后在一个明确周期内反映到榜单；周期结束结算并发奖，结算期间榜单只读、不能继续刷分；发奖失败可重试且不重复发。' },
+        { d: '异常', k: '刷分与异常数据：', s: '作弊分要能剔除，别让整榜错乱。', t: '异常高的分数能识别并剔除 / 回滚；单用户数据异常不能让整榜排序崩掉；榜单服务不可用时有缓存兜底并提示「榜单更新中」。' },
+        { d: '交互', k: '我的排名与定位：', s: '没上榜要说清，上榜要能一键找到我。', t: '未上榜显示「暂未上榜」与差距提示；点「我的排名」定位到我的名次附近并高亮；分享榜单带名次卡片。' },
+        { d: '性能', k: '大榜单性能：', s: '万人同时翻页，榜单也不能卡。', t: '万分位榜单分页 / 分段加载流畅；缓存过期回源不出现空榜；高峰时段榜单接口 P99 在可接受范围。' }
+      ]
+    },
+
+    /* ==================== 11 音视频播放 / 直播 ==================== */
+    {
+      id: 'video', name: '音视频播放 / 直播', icon: '视', color: '#4f46e5',
+      intro: '核心风险：起播慢、弱网卡死、切网中断、后台回来丢进度、设备兼容、盗链录屏。',
+      points: [
+        { d: '功能', k: '播放主流程：', s: '起播快、能暂停、能拖、能切清晰度。', t: '起播速度、暂停 / 继续、进度拖动、倍速（0.5~2.0）、清晰度切换、全屏与横竖屏切换都正常；切换后进度不跳回 0。' },
+        { d: '边界', k: '进度与时长边界：', s: '拖到 0 和最后一秒都不能出问题。', t: '拖到 0、拖到结尾、最后一秒、超长视频（2 小时以上）进度精度正确；拖动后音画同步不漂移；播放结束显示重播与推荐。' },
+        { d: '网络', k: '弱网与切网续播：', s: '弱网降码率，切网别中断。', t: '弱网自动降码率并给缓冲提示；WiFi 与 4G 切换不中断播放；断网恢复后从断点续播；首帧超时给「加载失败，点击重试」。' },
+        { d: '异常', k: '后台与来电打断：', s: '切后台、来电、拔耳机，回来要能接着看。', t: '切后台按策略暂停或继续（音频类可后台播）；来电、闹钟打断后恢复播放；拔耳机自动暂停或切扬声器，不能突然外放。' },
+        { d: '数据', k: '续播与观看记录：', s: '退出再进，从上次的位置接着看。', t: '退出后再次进入从上次位置续播（误差几秒内）；多端观看进度同步；已看完的标记为已看并在列表体现。' },
+        { d: '功能', k: '直播特有场景：', s: '进房、连麦、礼物、断流都要稳。', t: '进房延迟与首帧时间可接受；连麦上下麦、礼物动效与扣费、弹幕发送与审核、断流自动重连、主播下播给明确提示。' },
+        { d: '兼容', k: '解码与设备兼容：', s: '不同机型都要能播，声音要听话。', t: '硬解 / 软解切换、H.265 与 H.264 兼容、静音键与音量调节、蓝牙耳机、投屏、画中画表现正常。' },
+        { d: '安全', k: '版权与内容安全：', s: '防盗链、防录屏，直播要能及时掐断。', t: '视频地址防盗链与时效签名，不能直接盗播；下载 / 录屏权限受控；直播内容实时审核，违规可秒级断流并留证。' }
+      ]
+    },
+
+    /* ==================== 12 内容发布（图文 / 视频） ==================== */
+    {
+      id: 'ugc', name: '内容发布（图文 / 视频）', icon: '发', color: '#7c3aed',
+      intro: '核心风险：编辑内容丢失、素材边界、发布重复、审核漏放、草稿不同步。',
+      points: [
+        { d: '功能', k: '发布主流程：', s: '从选素材到发布成功，每一步都不能丢内容。', t: '选图 / 拍摄→裁剪滤镜→填标题正文→发布成功，成功后立刻在个人主页与关注流可见；发布中显示进度，成功后清空编辑态。' },
+        { d: '边界', k: '素材与文案边界：', s: '张数、大小、时长、字数都有上限。', t: '图片 1~9 张、单图大小上限、视频时长与码率上限；标题 / 正文字数上限，超出时截断或明确提示；0 张图不能发布，第 10 张提示「最多 9 张」。' },
+        { d: '异常', k: '发布失败与草稿：', s: '失败了内容要能找回来。', t: '上传中断、审核不通过、网络失败时内容存草稿可继续编辑；重复点发布只产生一条内容；审核不通过要说明原因并支持修改重提。' },
+        { d: '交互', k: '编辑退出保护：', s: '编辑到一半退出，要先问一句。', t: '有未保存内容时返回弹「保存草稿 / 放弃 / 继续编辑」；删除图片、撤销操作可回退；切换前后摄像头不丢已拍素材。' },
+        { d: '安全', k: '内容与位置合规：', s: '敏感内容和精确位置都不能随便发出去。', t: '敏感词、涉政涉黄、二维码导流、联系方式要拦或折叠；带定位发布需用户确认，默认不展示精确到门牌的位置；未成年人模式限制发布范围。' },
+        { d: '数据', k: '多端草稿同步：', s: '换台设备能接着编，发布后草稿要清。', t: '草稿本地与服务端双向同步，换端能续编；发布成功后草稿删除；两端同时编辑同一草稿以最后保存为准并提示冲突。' },
+        { d: '兼容', k: '相册权限与格式兼容：', s: '没权限要引导，怪格式不能崩。', t: '无相册 / 相机权限时给设置引导而不是空白；HEIC、长图、超大图、视频旋转 90° 都能正确预览与上传；iOS 与 Android 拍摄方向一致。' }
+      ]
+    },
+
+    /* ==================== 13 评论 / 点赞 / 收藏 ==================== */
+    {
+      id: 'social', name: '评论 / 点赞 / 收藏', icon: '评', color: '#dc2626',
+      intro: '核心风险：假成功（先改 UI 后失败）、计数不一致、重复计数、审核漏放。',
+      points: [
+        { d: '功能', k: '发布与状态同步：', s: '发完立刻可见，点赞收藏状态各处一致。', t: '评论发布后乐观更新展示；点赞 +1 且高亮；收藏后出现在「我的收藏」，取消后同步移除。' },
+        { d: '边界', k: '长度与连点：', s: '超长不能破版，连点不能加 10 次。', t: '评论 1 / 上限 / 上限 +1 字符；500 连续字符、emoji、换行不撑破布局；点赞连点 10 次最终状态与计数一致。' },
+        { d: '异常', k: '空内容与对象失效：', s: '空评论要拦，对象没了要提示。', t: '空 / 纯空格 / 纯表情按规则校验；评论对象已删除提示「内容不存在」并刷新；接口失败点赞状态回滚并 toast。' },
+        { d: '网络', k: '点赞假成功：', s: '点赞失败必须回滚，评论失败不能重复发。', t: '弱网点赞失败回滚 UI，不能出现「假点赞」；断网评论提示可重试，重试不产生重复评论（幂等）。' },
+        { d: '安全', k: '审核与注入：', s: '违规内容要屏蔽，评论里的脚本要转义。', t: '敏感词命中替换为「评论已被屏蔽」或先审后发；<script>、<img onerror> 必须转义；高频操作限流。' },
+        { d: '数据', k: '计数一致性：', s: '列表、详情、多端的数字必须一样。', t: '点赞 / 评论数在列表、详情、多端一致（不能详情 +1 列表不变）；删评论父级 -1；收藏状态同步。' },
+        { d: '交互', k: '回复与登录引导：', s: '楼中楼能定位，未登录别静默失败。', t: '楼中楼回复定位被回复人并展示 @；返回列表保持滚动位置；未登录点赞引导登录。' }
+      ]
+    },
+
+    /* ==================== 14 关注 / 粉丝 / 拉黑 ==================== */
+    {
+      id: 'relation', name: '关注 / 粉丝 / 拉黑', icon: '粉', color: '#0891b2',
+      intro: '核心风险：关注计数错乱、连点重复、拉黑不彻底、私密账号被越权查看。',
+      points: [
+        { d: '功能', k: '关注与互关：', s: '关注之后，两边数据都要对。', t: '关注后我的关注数 +1、对方粉丝列表出现我；互相关注标记「互相关注」；取消关注后双向列表与计数同步更新。' },
+        { d: '边界', k: '关注上限与频控：', s: '上限到了要提示，不能静默失败。', t: '关注总数上限（如 5000）、单日关注上限、新账号限制分别验证；超限时 toast 说明原因并给解除入口；连续快速关注触发频控要有提示。' },
+        { d: '异常', k: '重复关注与连点：', s: '连点十次，计数只能加一。', t: '快速连点关注 / 取关，最终状态与按钮一致，计数不能 +2 或 -2；弱网下关注超时，重试后不产生重复关系。' },
+        { d: '功能', k: '拉黑与屏蔽：', s: '拉黑要断得干净，解除要能恢复。', t: '拉黑后互相看不到动态、不能私信、不能评论、搜索不到；解除拉黑后恢复正常；拉黑不通知对方，对方访问主页显示「用户不存在」或空白。' },
+        { d: '数据', k: '社交计数一致性：', s: '粉丝数、关注数、获赞数要和列表对得上。', t: '计数与列表实际条数一致（允许短暂延迟但要有上限）；取关、删内容后计数及时回落；大 V 走缓存时不能长期偏差。' },
+        { d: '安全', k: '私密账号与越权：', s: '没通过申请就不能看内容。', t: '私密账号未通过关注申请不能看动态、粉丝列表、点赞列表；通过接口直接拉他人粉丝 / 关注列表要受权限与频控限制；拉黑关系不能被前端绕过。' },
+        { d: '交互', k: '批量操作与推荐：', s: '批量取关要确认，推荐要及时去重。', t: '批量取消关注二次确认并显示数量；关注后推荐列表立即剔除已关注的人；粉丝列表支持搜索、排序、移除粉丝。' }
+      ]
+    },
+
+    /* ==================== 15 分享 ==================== */
+    {
+      id: 'share', name: '分享', icon: '享', color: '#e11d48',
+      intro: '核心风险：分享出去打不开 / 卡片不对、绕过权限看到私密内容、裂变奖励被刷。',
+      points: [
+        { d: '功能', k: '分享卡片与落地页：', s: '标题图落地页都对，对方打开能看到内容。', t: '分享到微信好友 / 朋友圈 / 微博 / 复制链接，标题、描述、缩略图、落地页正确；被分享者打开能看到内容，未登录有引导。' },
+        { d: '数据', k: '内容变更后的分享链接：', s: '分享出去的内容改了、删了，对方打开要有合理结果。', t: '标题 / 封面修改后旧链接打开的是最新内容，不是缓存快照；内容删除后旧链接展示「内容已删除」并给相似推荐，不白屏不 500；内容改为私密后旧链接需登录鉴权，无权限时提示「暂无查看权限」。' },
+        { d: '边界', k: '分享文案截断与降级：', s: '太长要截断，没图给默认图，敏感词要降级。', t: '超长标题 / 描述按规则截断；无缩略图用默认图；含敏感词时拦截或降级为纯文本链接。' },
+        { d: '安全', k: '分享私密内容的鉴权：', s: '私密内容不能靠改 id 就被遍历出来。', t: '私密 / 未公开内容需登录 + 鉴权或带时效签名（如 24 小时）；链接 id 不可被遍历猜出；分享链接防爬防刷（限频、异常 UA 拦截）；对方无权限时提示「暂无查看权限」，既不能露出内容也不能只甩 404。' },
+        { d: '异常', k: '分享未安装与取消：', s: '没装 App 要引导复制链接，取消不发奖。', t: '未装微信 / 微博时引导「复制链接」并可粘贴到任意渠道；取消分享不回传「分享成功」、不发奖励；分享中杀进程再回来不重复发奖；分享面板打开后多久没回调算取消（如 30 秒）要有明确规则，避免奖励漏发或误发。' },
+        { d: '数据', k: '分享奖励防刷：', s: '助力奖励要防刷去重，到账与记录一致。', t: '同设备 / 同 IP / 同账号限制，奖励到账与记录一致；分享统计与实际点击一致。' },
+        { d: '兼容', k: '分享端上能力差异：', s: '签名失败要降级成原生分享。', t: 'H5 微信内需 JS-SDK 签名，失败降级浏览器原生分享；小程序卡片路径参数正确；iOS Safari 用 navigator.share 且有兜底。' }
+      ]
+    },
+
+    /* ==================== 16 扫码 / 深链 / 唤起 ==================== */
+    {
+      id: 'deeplink', name: '扫码 / 深链 / 唤起', icon: '码', color: '#0284c7',
+      intro: '核心风险：扫不出、参数丢失、未安装无兜底、唤起多开、开放重定向。',
+      points: [
+        { d: '功能', k: '扫码识别能力：', s: '码要扫得快、扫得准，拍糊了也能认。', t: '二维码 / 条形码识别速度与成功率；相册选图识别；暗光、反光、倾斜、模糊、远距离、屏幕翻拍都能识别；连续扫多个码不卡顿。' },
+        { d: '异常', k: '无效码与风险码：', s: '不是自家的码要说清，危险链接要拦。', t: '非本站码提示「无法识别的二维码」；外站链接先弹确认再跳转；钓鱼、木马、多层短链跳转要拦截并提示风险。' },
+        { d: '功能', k: '深链参数透传：', s: '从哪儿来、到哪去，参数不能丢。', t: '从分享卡片、短信、浏览器、其他 App 唤起，渠道参数与业务参数不丢，落地页正确；未登录先登录，登录后回跳原页面而不是首页。' },
+        { d: '异常', k: '未安装与唤起失败：', s: '没装 App 也要有路可走。', t: '未安装跳应用商店或 H5 中间页，安装后能继续原链路；Universal Link / App Link 失败有兜底跳转；多次唤起不能打开多个相同页面。' },
+        { d: '数据', k: '渠道归因与统计：', s: '扫码来源要能归因，不能丢渠道。', t: '扫码、分享、广告各渠道参数能落到埋点；归因链路可查（哪个渠道带来这次唤起）；参数被截断或中文编码错误要能发现。' },
+        { d: '安全', k: '跳转白名单与越权：', s: 'scheme 里的地址不能想跳哪跳哪。', t: '深链携带的跳转地址必须白名单校验，防开放重定向；参数里的用户 id、订单 id 要鉴权，不能靠参数直接看别人数据。' },
+        { d: '兼容', k: '扫码入口与权限：', s: '相机权限、暗黑模式、小窗都要正常。', t: '无相机权限给引导；支持从相册选码；暗黑模式下取景框可见；分屏 / 小窗下扫码界面不变形。' }
+      ]
+    },
+
+    /* ==================== 17 地图与定位 ==================== */
+    {
+      id: 'map', name: '地图与定位', icon: '图', color: '#059669',
+      intro: '核心风险：定位漂移、坐标转换偏移、拒绝授权后无路可走、位置隐私与地图合规。',
+      points: [
+        { d: '功能', k: '地图定位与展示：', s: '能定位、能缩放、能点 POI。', t: '首次进入请求定位授权，定位到当前位置并显示精度圈；地图缩放、拖动流畅；POI 搜索、点击气泡、路线入口可用。' },
+        { d: '边界', k: '坐标与精度边界：', s: '弱信号会漂，坐标转换不能偏。', t: 'GPS 弱、室内、地下车库时定位漂移有提示；WGS-84 / GCJ-02 / BD-09 转换不偏移（差几百米即为缺陷）；跨城市、边境地区显示正确。' },
+        { d: '异常', k: '定位失败兜底：', s: '没权限也要能手动选地址。', t: '拒绝授权、定位超时、无网络时给手动选城市 / 搜地址入口，不能空白页；定位失败要能重试并说明原因。' },
+        { d: '交互', k: '选点与地址回填：', s: '拖动选点要出地址，确认后能回填。', t: '拖动地图选点后逆地理编码出地址与周边 POI；门牌号可补充；确认后回填到表单且可再编辑；取消不改变原地址。' },
+        { d: '数据', k: '距离与路线计算：', s: '距离、时间、路线要合理。', t: '两点距离与预计时间在合理误差内；起终点互换路线正确；路线规划失败给提示并可切换出行方式；跨海跨城路线不穿越禁行区域。' },
+        { d: '安全', k: '位置隐私与地图合规：', s: '位置不能偷偷采，底图必须合规。', t: '精确位置不默认上报、行程结束后停止采集；位置权限有「仅使用期间」选项；地图底图与行政区划使用合规图源，国界与岛屿绘制正确，不出现错绘漏绘。' },
+        { d: '兼容', k: '权限差异与后台定位：', s: '两种定位权限表现要不同，后台要能关。', t: '「仅使用期间」与「始终允许」的权限表现不同；后台定位有常驻提示且可关闭；关闭系统定位后 App 内提示去开启而不是一直转圈。' }
+      ]
+    },
+
+    /* ==================== 18 对话 / 聊天 ==================== */
+    {
+      id: 'chat', name: '对话 / 聊天', icon: '聊', color: '#c026d3',
+      intro: '核心风险：消息丢 / 重 / 乱序（网络与重连）、流式输出中断、多轮上下文串、内容合规。',
+      points: [
+        { d: '功能', k: '聊天发送与状态流转：', s: '消息即时上屏，发送、送达、已读状态都要对。', t: '文本 / 图片 / 表情发送后乐观更新，时间戳、顺序、发送者信息正确。' },
+        { d: '边界', k: '聊天消息长度与频率：', s: '空消息不发，超长与连发不能乱序丢失。', t: '空 / 纯空格不可发送；5000 / 10000 字按规则截断或分条；连点 10 条不乱序不丢；图片语音超限明确提示。' },
+        { d: '边界', k: '聊天流式输出：', s: '逐字不闪不重，可停可续，首字超时要提示。', t: 'SSE / WebSocket 逐字上屏不闪烁不重复、光标跟随；点「停止生成」立刻停流且保留已输出内容；首字 10s 无响应要有 loading 与超时提示，不能永久空白。' },
+        { d: '网络', k: '聊天断流与重连：', s: '中断要留痕迹，重连不丢不重不乱序。', t: '流式中断网 / 切后台 / 关页面后重进，已生成内容可见并标注「已中断」，可重新生成；断线自动重连 + 补拉离线消息，用幂等 messageId 去重。' },
+        { d: '异常', k: '聊天失败与超长上下文：', s: '失败可重试不留双份，上下文超长不报错。', t: '5xx 或审核失败消息标红可重试，重试不产生两条；上下文超长按截断 / 摘要处理，不丢最近几轮；切会话不串消息、不串上下文。' },
+        { d: '安全', k: '聊天审核与注入：', s: '违规要拦、脚本要转、撤回要有提示。', t: '涉黄涉政命中即拦截，不落库不展示；富文本与链接转义并校验协议（禁止 javascript:）；2 分钟内撤回，双方看到「消息已撤回」。' },
+        { d: '数据', k: '聊天多端一致：', s: '消息、已读、未读数三端必须对齐。', t: 'Web 与 App 的消息、已读回执双向一致；未读数与实际条数一致，进会话清零；离线消息按时间序补齐无空洞。' },
+        { d: '交互', k: '聊天草稿与定位：', s: '草稿不能丢，@ 和引用要能跳回原消息。', t: '切会话保留草稿；@提及 / 引用回复定位原消息；锁屏回来不重复拉取、滚动位置不跳。' }
+      ]
+    },
+
+    /* ==================== 19 购物车 / 结算 ==================== */
+    {
+      id: 'cart', name: '购物车 / 结算', icon: '购', color: '#db2777',
+      intro: '核心风险：加购合并不对、金额算错、失效商品混进订单、连点下去两单。',
+      points: [
+        { d: '功能', k: '购物车加购与合并：', s: '同款同规格合并数量，不同规格各占一行。', t: '同一 SKU 重复加购数量 +1 而不是新增一行；颜色 / 尺码 / 套餐不同算不同 SKU 分行展示；加购后底部角标数与车内件数一致；从详情页、活动页、扫码三个入口加购都落到同一辆车。' },
+        { d: '边界', k: '购物车数量与库存边界：', s: '数量有上下限，库存不够要提前拦住。', t: '减到 1 再减提示「至少保留 1 件」或转删除确认；上限取「库存」与「限购数」的较小值，超出时输入框回填最大值并 toast；库存 0 的商品置灰「已售罄」，结算前服务端再校验一次，避免下单才发现没货。' },
+        { d: '数据', k: '购物车金额计算：', s: '小计、优惠、实付要对得上，一分都不能差。', t: '单价 × 数量、满减、店铺券、平台券、会员价按固定顺序计算且与服务端一致；0.1 + 0.2 不能出现 0.30000000000004；购物车小计与结算页金额一致，改数量后实时重算。' },
+        { d: '异常', k: '购物车失效商品处理：', s: '下架、涨价、无货的商品要标出来，别悄悄算进单。', t: '下架 / 售罄 / 超出配送范围 / 涨价 / 降价分别给「失效」「已降价」标记；失效商品不参与结算，支持一键清理且只清失效项；涨价后提示「价格已变动」并让用户确认。' },
+        { d: '数据', k: '购物车多端与登录合并：', s: '未登录加的车，登录后要合进账号且不丢件。', t: '未登录加购存本地，登录后合并到账号购物车，同 SKU 合并数量、超库存按上限截断并提示；手机与 Pad 同时改同一商品，以最后一次提交为准，另一端刷新可见；退出登录不清空本地车。' },
+        { d: '交互', k: '购物车勾选与全选：', s: '勾选状态要准，只结算勾中的那些。', t: '全选 / 反选 / 部分勾选半选态正确；只结算勾选项，未勾选的不进订单；勾选状态本地持久化，退出再进不重置；店铺分组内的全选只作用于本店。' },
+        { d: '网络', k: '购物车重复提交：', s: '连点去结算只能生成一个订单。', t: '连续点「去结算」或弱网重复请求，服务端按幂等键只生成一个订单；重复提交返回同一订单号而不是报错；超时后客户端主动查单确认，不能直接让用户再下一单。' },
+        { d: '安全', k: '购物车价格与越权：', s: '改请求里的价格不生效，别人的车看不到。', t: '篡改 price / skuId / 优惠金额不生效，服务端按当前价重算；用他人 cartId 或 userId 拉购物车返回无权限；遍历商品 ID 拿不到未上架商品的价格与库存。' }
+      ]
+    },
+
+    /* ==================== 20 优惠券 / 促销 / 秒杀 ==================== */
+    {
+      id: 'coupon', name: '优惠券 / 促销 / 秒杀', icon: '券', color: '#ea580c',
+      intro: '核心风险：券叠加算错、门槛与过期边界、超发超卖、退款分摊不对、被薅羊毛。',
+      points: [
+        { d: '功能', k: '券类型与叠加规则：', s: '哪些能叠加、哪些互斥，必须和活动规则一致。', t: '满减 / 折扣 / 立减 / 免邮的适用范围（全场、店铺、品类、单品）分别验证；平台券 + 店铺券可叠加、同类券互斥，叠加顺序（先店铺后平台）影响最终价，要逐条对得上规则文档。' },
+        { d: '边界', k: '券门槛与有效期边界：', s: '差一分不能用，差一秒也不能用。', t: '满 100 减 10：99.99 不可用、100.00 可用、100.01 可用；券在 23:59:59 可用、00:00:00 立即失效；过期券置灰「已过期」并从可用列表移出，不能还能选中。' },
+        { d: '异常', k: '券不可用的原因：', s: '不能用要说清为什么，不能只写「不可用」。', t: '不满足门槛、商品不在范围、已抢完、已使用、与其他优惠冲突、限品类不匹配分别给具体原因；文案要能指导用户，例如「再买 12 元可用」。' },
+        { d: '数据', k: '券领取与核销一致性：', s: '限领不能超发，占用、核销、退回要对得上。', t: '一人限领 2 张，并发领取只能成功 2 次；下单锁定、支付成功核销、取消订单退回三态可查；券状态与订单状态不能矛盾，例如订单已取消但券显示已使用。' },
+        { d: '边界', k: '秒杀库存与超卖：', s: '1 件库存只能成交 1 单，超卖要有兜底。', t: '库存 1 件时 N 人并发只成功 1 单；真超卖时按规则补货或退款 + 补偿券并给明确文案；活动开始、结束的毫秒级边界（提前 1 秒点、结束后 1 秒点）表现正确。' },
+        { d: '异常', k: '秒杀高并发降级：', s: '人太多要有排队和提示，不能白屏。', t: '排队页显示队列位置与预计等待；触发限流返回 429 时提示「当前人数过多，请稍后再试」；接口超时不能让用户误以为抢到了。' },
+        { d: '安全', k: '刷券与薅羊毛防护：', s: '同人同设备批量领券要拦，券码不能枚举。', t: '同账号 / 同设备 / 同 IP 高频领券触发风控；券码、活动 ID 不能被遍历；优惠后金额不能为负，0 元单必须走特批或最小支付 0.01。' },
+        { d: '数据', k: '优惠分摊与退款：', s: '多商品用一张券，退款要按分摊比例退。', t: '一张券作用于多个商品时按金额比例分摊；部分退款只退该商品分摊后的实付，不能把整张券的优惠全退给一件商品；整单退款后券是否退回按规则执行并能在券列表看到。' }
+      ]
+    },
+
+    /* ==================== 21 订单 / 物流 / 售后 ==================== */
+    {
+      id: 'order', name: '订单 / 物流 / 售后', icon: '单', color: '#0f766e',
+      intro: '核心风险：状态机乱转、超时关单边界、回调丢失掉单、退款金额错、越权看订单。',
+      points: [
+        { d: '功能', k: '订单状态机：', s: '每个状态能做什么、不能做什么必须闭环。', t: '待付款→待发货→待收货→已完成，外加取消 / 退款 / 关闭分支；每个状态只允许合法操作（已取消不能发货、已完成不能再取消）；状态流转有时间和操作人留痕。' },
+        { d: '边界', k: '超时关单边界：', s: '29 分 59 秒能付，30 分 01 秒不能付。', t: '未支付 30 分钟自动关单；临界点内支付成功的订单要恢复；关单后库存、优惠券、积分同步释放；关单前 5 分钟给提醒。' },
+        { d: '异常', k: '支付掉单与重复支付：', s: '回调丢了要能补，钱不能扣两次。', t: '支付成功但回调丢失靠主动查单 / 对账补状态；同一订单重复支付只入账一次，多扣的钱自动原路退回；用户侧不能出现「已付款但订单显示待付款」。' },
+        { d: '数据', k: '订单金额与明细一致：', s: '商品 + 运费 - 优惠 = 实付，退款不超实付。', t: '订单明细各项相加等于实付；退款金额不超过实付；发票金额与实付一致；改价订单要留改价记录与原价对比。' },
+        { d: '功能', k: '物流轨迹与确认收货：', s: '发货有轨迹，签收会自动确认。', t: '发货后能查到轨迹，长时间无更新要有提示；签收后倒计时自动确认收货；发货前可改地址，发货后只能联系客服；物流单号错误或重复时有兜底。' },
+        { d: '异常', k: '退款售后分支：', s: '仅退款、退货退款、换货三条路都要走通。', t: '三种售后类型的申请条件、商家审核、超时自动同意、到账时间与渠道（原路退回）分别验证；商家拒绝要有申诉与平台介入；退货填单号后物流能回传。' },
+        { d: '交互', k: '订单取消与修改：', s: '什么阶段能取消、能改什么，要说清楚。', t: '待付款可直接取消，待发货需申请，已发货只能拒收或退货；取消原因必选；取消后券与积分退回并提示；批量取消显示影响条数。' },
+        { d: '安全', k: '订单越权与信息脱敏：', s: '改个 orderId 不能看别人的订单。', t: '用他人 orderId 查询返回无权限而不是详情；列表与详情里手机号、地址、身份证脱敏；导出订单受权限与数据范围限制，不能导出全量。' }
+      ]
+    },
+
+    /* ==================== 22 支付 ==================== */
+    {
+      id: 'pay', name: '支付', icon: '付', color: '#ea580c',
+      intro: '核心风险：钱和单不一致（掉单 / 重复 / 多扣）、金额可篡改、回调不幂等、渠道差异。',
+      points: [
+        { d: '功能', k: '支付多渠道与状态机：', s: '各渠道都能付，订单状态不能卡在中间态。', t: '微信 / 支付宝 / 余额 / Apple IAP 支付成功，状态「待支付 → 支付中 → 已支付」正确，回调后列表与详情同步刷新。' },
+        { d: '边界', k: '支付金额边界：', s: '一分钱、限额、0 元单、券抵完都要算对。', t: '0.01 元、渠道限额、优惠后 0 元（走免密 / 0 元单）、数量 1 / 上限、券刚好抵完仍需付 0.01 的组合计算正确。' },
+        { d: '异常', k: '支付取消与超时：', s: '失败要能回到待支付，再付一次。', t: '中途取消、15 分钟关单、余额不足、银行卡限额，都回到「待支付」可再次支付，不能永久卡在「支付中」。' },
+        { d: '网络', k: '支付掉单与回调幂等：', s: '钱扣了单必须变，回调重复不能重复发货。', t: '断网 / 杀进程后重进主动查单纠正为已支付并补发货；回调重复推送幂等，不重复加余额、不重复发货。' },
+        { d: '安全', k: '支付防篡改与越权：', s: '金额服务端说了算，订单不能被猜、不能退别人的。', t: '篡改前端金额 / 商品 id 必须失败；订单号不可猜测不可遍历；退款接口鉴权严格；连点只生成一单。' },
+        { d: '安全', k: '支付风控与限额：', s: '异常支付要拦得住，拦了要给明确原因和出路。', t: '异地登录、短时间连续失败、大额或高频下单触发风控时，明确提示「交易存在风险，请稍后再试」并给客服入口，而不是笼统的「支付失败」；单笔 / 单日限额按渠道与实名等级校验；被拦截的订单落在「已关闭」而不是「支付中」，避免用户以为失败又去第三方重复付款。' },
+        { d: '数据', k: '支付金额与对账：', s: '订单金额能对平，和渠道流水没有单边账。', t: '订单金额 = 商品 + 运费 - 优惠，行级分摊正确；支付成功与发货 / 权益最终一致（事务 + 补偿）；与渠道流水对账。' },
+        { d: '交互', k: '支付三态与平台合规：', s: '结果页三种状态要说清，iOS 虚拟商品必须走 IAP。', t: '支付中按钮 loading 防重复；结果页「成功 / 失败 / 处理中」三态 + 客服入口；H5 在微信内外都能正常拉起。' }
+      ]
+    },
+
+    /* ==================== 23 红包 / 转账 / 提现 ==================== */
+    {
+      id: 'redpacket', name: '红包 / 转账 / 提现', icon: '包', color: '#dc2626',
+      intro: '核心风险：并发超发、重复领取、余额与流水对不上、提现卡住、被刷子薅走。',
+      points: [
+        { d: '功能', k: '红包类型与领取规则：', s: '普通、拼手气、专属红包规则各不相同。', t: '普通红包每人金额相同、拼手气随机、专属红包只有指定人能领；群红包领完显示「已领完」；过期未领完的钱原路退回并通知发起人。' },
+        { d: '边界', k: '红包金额边界：', s: '最小 1 分，最大看限额，总额必须分完。', t: '单笔最小 0.01、最大受单笔与单日限额；拼手气每人至少 0.01，最后一个拿余数保证分完；个数上限（如 100 个）且个数 × 0.01 不能超过总额。' },
+        { d: '数据', k: '并发领取不超发：', s: '10 个包被 100 人抢，只能成功 10 次。', t: '并发下领取次数不超过红包个数，金额合计等于总额，余额不能出现负数；同一用户并发点两次只入账一次。' },
+        { d: '异常', k: '领取失败与幂等：', s: '超时重试只入账一次，已领过要说清楚。', t: '网络超时后重复点「开」，服务端按幂等键只入账一次；已领过再点提示「已领取」并展示金额；领取成功但通知丢失时，账单里能查到。' },
+        { d: '数据', k: '余额与流水一致：', s: '每一分钱变动都要有流水，余额能对上。', t: '收 / 发 / 退 / 提现每笔生成流水，余额 = 流水累计；日终对账差异能定位到具体单号；提现中、已到账、失败三态清晰。' },
+        { d: '功能', k: '提现与到账：', s: '限额、手续费、到账时间都要说清楚。', t: '提现最低 / 最高限额、手续费规则、到账时间（实时 / 次日）与页面提示一致；未实名不能提现并给认证引导；提现失败的钱退回余额。' },
+        { d: '安全', k: '红包风控与防作弊：', s: '同设备多账号互发、异常高频要拦。', t: '同设备 / 同 IP 多账号互发红包触发风控；红包链接不能被未授权用户枚举领取；金额与领取记录不能被前端篡改。' },
+        { d: '安全', k: '资金类文案与合规：', s: '不能写「必赚」，规则和风险要可见。', t: '禁止诱导性、承诺收益类文案；红包规则、有效期、退回规则在领取页可查；未成年人、限额、反洗钱提示按监管要求展示。' }
+      ]
+    },
+
+    /* ==================== 24 会员订阅 / 自动续费 ==================== */
+    {
+      id: 'member', name: '会员订阅 / 自动续费', icon: '会', color: '#db2777',
+      intro: '核心风险：权益算错（时间 / 边界）、自动续费不合规、扣了钱没给权益、越权白拿。',
+      points: [
+        { d: '功能', k: '套餐与权益一致：', s: '价格、权益、到期时间都要和说明一致。', t: '月 / 季 / 年套餐价格与权益文案一致；购买后权益立即生效；到期按自然月或 31 天计算，与协议一致。' },
+        { d: '边界', k: '到期与续期边界：', s: '到期那一秒的权限、跨月闰年的日期都不能算错。', t: '到期前 1 秒 / 到期时刻 / 到期后 1 秒判定正确；跨月、跨年、闰年 2 月 29 日续期正确，不出现 2 月 30 日、不少一天。' },
+        { d: '边界', k: '续期节奏与续期上限：', s: '月订一月一续、年订一年一续，一直续到取消，不会自己「续满几期就停」。', t: '月订连续续到第 2、3、12 个月，扣款日与到期日必须是同一天，31 号订阅在小月不能漂移到 1 号；年订一年一续（Apple 年订就是每年同一天扣一次），跨到第 2 年日期不错位。渠道周期是硬约束：Apple 只有 1 周 / 1 月 / 2 月 / 3 月 / 6 月 / 1 年六档，配其他周期过不了审核。终止续期只有两种情况——用户主动取消，或渠道扣款重试用尽（Apple 账单重试、Google 宽限期），两种都要有到期前提醒与失效后的权益降级文案。' },
+        { d: '安全', k: '自动续费合规：', s: '价格周期取消方式必须显著，且默认不勾选。', t: '开通页显著展示价格、周期、续费规则与取消方式，默认不勾选；按渠道提前提醒（5 日 / 24 小时）；取消入口不超过三步。' },
+        { d: '异常', k: '扣款与权益对不上：', s: '扣了钱必须给权益，多扣要能退。', t: '回调丢失有主动查单与补偿；扣款失败先宽限期再降级，不直接清空权益；重复扣费自动退款或一键申诉。' },
+        { d: '功能', k: '取消与退款：', s: '取消后本周期仍可用，到期不再扣。', t: '取消后当前周期内权益可用、到期不再扣费；iOS / 微信 / 支付宝取消入口正确跳转；退款后权益回收规则与协议一致。' },
+        { d: '安全', k: '越权白拿：', s: '没有支付凭证，谁也不能开会员。', t: '直接调开通接口不传凭证必须失败；篡改套餐 id / 价格无效；会员标识以服务端为准，本地伪造无效。' },
+        { d: '数据', k: '订单权益账单一致：', s: '三处金额和时间必须对得上。', t: 'App 购买后 Web 刷新即同步；换绑 / 合并账号权益跟随正确；订单、权益、账单一致，无「已付款未到账」。' },
+        { d: '网络', k: '中断与幂等：', s: '回调没收到就主动查单，连点只出一单。', t: '支付中断网、没收到回调，重进主动查单纠正状态；同账号连点购买只生成一笔订单。' }
+      ]
+    },
+
+    /* ==================== 25 抽奖 / 签到 / 任务 ==================== */
+    {
+      id: 'lottery', name: '抽奖 / 签到 / 任务', icon: '抽', color: '#e11d48',
+      intro: '核心风险：扣了次数没奖品、概率与公示不符、奖品超发、断网后结果不明、刷子薅奖。',
+      points: [
+        { d: '功能', k: '抽奖主流程：', s: '扣次数、出结果、奖品入账，一步不能少。', t: '消耗次数→转动动画→中奖弹窗→奖品入账；动画期间按钮置灰不能重复点；未中奖也有明确文案与再来一次入口。' },
+        { d: '边界', k: '次数与概率边界：', s: '次数用完要指路，保底要说清。', t: '免费次数用尽后提示获取途径（做任务 / 次日重置）；保底规则（N 次必中）在页面可查且实际生效；概率公示与实际抽样结果偏差在合理范围。' },
+        { d: '数据', k: '奖品库存与超发：', s: '库存 0 就不能再中，并发不能超发。', t: '奖品库存为 0 时不再中出并降级为其他奖品；并发抽奖不超发；奖品发放失败自动补发，用户能在记录里看到发放状态。' },
+        { d: '异常', k: '抽奖中断与结果确认：', s: '断网了以服务端结果为准。', t: '抽奖过程中断网 / 杀进程，重进后以服务端记录为准，不能既扣次数又没奖品；请求超时后重试不重复扣次数。' },
+        { d: '功能', k: '签到连续与补签：', s: '连签第 7 天给大奖，断签要重置。', t: '连续签到天数累计正确，第 7 天发大奖后重新计数；断签重置；补签消耗补签卡且只能补最近 N 天，跨月跨年签到不断。' },
+        { d: '安全', k: '刷奖与多账号：', s: '同设备刷奖要拦，兑换码不能猜。', t: '同设备 / 同 IP 高频抽奖触发风控；奖品兑换码不能被枚举；中奖记录不能被前端伪造。' },
+        { d: '交互', k: '规则与中奖记录：', s: '规则要能查到，奖要能领到。', t: '活动规则入口显眼、有效期明确；中奖记录可查；实物奖需填地址并有发货状态，虚拟奖自动到账并有到账提示。' }
+      ]
+    },
+
+    /* ==================== 26 表单输入 ==================== */
+    {
+      id: 'form', name: '表单输入', icon: '表', color: '#16a34a',
+      intro: '核心风险：校验漏洞（前端过了后端没过）、提示不明确、重复提交、XSS / 注入。',
+      points: [
+        { d: '功能', k: '表单正常提交：', s: '合法值能提交，且不能重复提交。', t: '必填项填合法值提交成功；提交时按钮 loading 不可重复点；成功后清空或跳转符合设计。' },
+        { d: '边界', k: '表单长度与类型边界：', s: '0、1、最大、最大 +1 要逐个验。', t: '长度 0/1/最大/最大 +1；数字 0、负数、超大值、小数位；日期（今天、未来、闰年 2/29）；首尾空格 trim 后再校验。' },
+        { d: '异常', k: '表单字段级报错：', s: '错在哪一条要说清，并定位到第一个错误。', t: '必填为空、邮箱缺 @、手机号非 11 位、身份证校验位错，逐字段提示并自动定位第一个错误项；修正后提示即时消失。' },
+        { d: '交互', k: '表单校验时机：', s: '校验别打断输入，离开要二次确认。', t: '实时校验与失焦校验不冲突、不打断输入法；有未保存内容离开时二次确认；禁用 / 只读态可辨识。' },
+        { d: '安全', k: '表单转义与脱敏：', s: '输入必须转义，敏感字段不能明着存。', t: 'XSS 转义 + SQL 参数化；富文本过滤 onerror / iframe / javascript:；防 CSRF；身份证银行卡脱敏、日志不打明文。' },
+        { d: '数据', k: '表单回填与幂等：', s: '存进去什么就显示什么，重试不出两条。', t: '回填值等于服务端存储值；编辑场景部分字段更新不覆盖其他字段（PATCH 语义）；网络重试不产生两条（幂等 token）。' },
+        { d: '兼容', k: '表单的输入法与键盘：', s: '组词时别打校验，键盘别挡输入框。', t: '中文输入法 composition 期间不误触发校验；自动填充与密码管理器可用；iOS 键盘不遮挡当前输入框，键盘类型正确。' }
+      ]
+    },
+
+    /* ==================== 27 文件处理（预览 / 转换） ==================== */
+    {
+      id: 'file', name: '文件处理（预览 / 转换）', icon: '文', color: '#ca8a04',
+      intro: '核心风险：打不开 / 打开是坏的、转换异步失败无声、预览越权、大文件卡死。',
+      points: [
+        { d: '功能', k: '常见格式可预览：', s: '主流文档能看，转换后排版不能崩。', t: 'docx/xlsx/pptx/pdf/jpg 预览完整，翻页、缩放、目录跳转正常；Office 转换后表格、图片、字体不丢。' },
+        { d: '边界', k: '页数与体积：', s: '0 页、500 页、超大文件都要有超时和限制。', t: '0 页 / 1 页 / 500 页的预览耗时与超时提示；超大体积的预览限制；超长中文名不乱码不截断。' },
+        { d: '异常', k: '坏文件与伪装：', s: '打不开要提示，不能白屏也不能执行内容。', t: '损坏、加密、格式伪装（.pdf 实为 .exe）提示「文件无法解析」，不白屏不崩溃、不下载可执行内容。' },
+        { d: '数据', k: '异步转换：', s: '转换要有状态和进度，失败能重试，别用旧缓存。', t: '有「转换中」状态与进度，失败给原因可重试；同一文件只转一次（去重）；预览内容与源文件版本一致。' },
+        { d: '安全', k: '预览权限与水印：', s: '预览地址要鉴权，不能借预览绕过下载权限。', t: '预览服务不执行文件内脚本 / 宏；地址需鉴权不可猜；无下载权限时加水印或禁止复制。' },
+        { d: '交互', k: '不阻塞与通知：', s: '大文件处理不能卡主线程，完成要通知。', t: '压缩 / 转换不阻塞主线程，有进度可取消；完成后有站内信 / 推送通知。' },
+        { d: '兼容', k: '端上预览能力差异：', s: '没有原生预览就降级成图片流。', t: 'iOS Safari 无 PDF 预览能力时降级图片流；移动端手势缩放、横竖屏、深色模式不失效。' }
+      ]
+    },
+
+    /* ==================== 28 上传 ==================== */
+    {
+      id: 'upload', name: '上传', icon: '传', color: '#2563eb',
+      intro: '核心风险：不该传的传上去了（类型 / 违规内容），该传的传不完（网络 / 中断 / 异步），传完了数据不一致（秒传、脏数据）。',
+      points: [
+        { d: '功能', k: '上传格式白名单校验：', s: '只认白名单里的格式，改后缀伪装也拦得住。', t: '选 .png/.jpg/.pdf 可正常上传；选 .exe/.bat/.html/.js 等可执行或可渲染脚本的文件被拦截，toast「不支持的文件格式」；把 .exe 改名成 .jpg 伪装上传，服务端按真实文件头（magic number）二次校验后仍拦截，而不是只看扩展名。' },
+        { d: '边界', k: '上传大小上下限与数量：', s: '空文件、临界值、超限都要有明确的拦截文案。', t: '0KB 文件提示「文件内容为空」；恰好等于上限（如 10MB）可成功，上限 +1KB 被拦截并提示具体上限；一次选 50 个文件时提示数量上限，超限部分不进入上传队列。' },
+        { d: '安全', k: '上传违规内容拦截：', s: '涉黄涉政文件必须挡住，并且不落库、不留 URL。', t: '机审命中后 toast「内容不合规，上传失败」，文件不入库、不生成可访问地址；审核记录留痕可追溯。' },
+        { d: '网络', k: '上传时弱网断网切网：', s: '任务不能丢，切网要续传，超时要能重试。', t: '弱网下进度条与实际传输速率一致，不卡在 99%；断网 toast「网络异常，请检查网络」且任务保留可续传；Wi-Fi 与 4G 互切后自动续传而不是从头再传；请求超时进入失败态并提供「重试」，重试不产生重复文件。' },
+        { d: '异常', k: '上传时中断与损坏：', s: '杀进程、切后台后任务要能恢复，坏文件不能假成功。', t: '上传损坏或被截断的文件，服务端解析失败要提示「文件已损坏」；上传中 kill App、切后台、关闭页面后再进入，任务仍在列表里且状态为「上传中 / 已暂停」，支持断点续传；不支持续传时明确标为失败可重试，任务不允许凭空消失。' },
+        { d: '数据', k: '上传成功后的数据一致性：', s: '传成功要立刻可见，重复上传不能产生两份。', t: '成功后刷新列表立刻可见（不能等缓存过期）；同一文件重复上传走秒传或提示已存在；接口返回成功但文件未真正落库（脏数据）时，列表 / 详情要能自愈或提示「文件已失效，请重新上传」。' },
+        { d: '交互', k: '上传防重复与端上兼容：', s: '100% 不算成功，服务端确认才算；各端都要能选到文件。', t: '上传中按钮置灰 + loading，进度到 100% 后需等服务端确认才置为「成功」（避免假成功）；失败可删除重传；iOS Safari、微信内置浏览器、Android 各机型的选择文件 / 拍照上传、中文文件名都不乱码。' }
+      ]
+    },
+
+    /* ==================== 29 下载 ==================== */
+    {
+      id: 'download', name: '下载', icon: '下', color: '#0891b2',
+      intro: '核心风险：下不下来、下下来是坏的、下下来的东西不该给他（越权 / 盗链）。',
+      points: [
+        { d: '功能', k: '下载文件落地正确：', s: '能下、能打开，名字大小类型都对。', t: '点击下载能正确触发并落地文件，文件名（含中文、空格、#、&）、文件类型、大小与源文件一致，不出现乱码或截断。' },
+        { d: '边界', k: '下载大小与数量边界：', s: '空文件、超大文件、超长文件名都要有明确规则。', t: '0KB、2GB 以上、255 字符文件名等极值的表现符合设计；批量下载有数量与总大小上限，超限时明确提示而不是静默失败。' },
+        { d: '网络', k: '下载断点续传与重试：', s: '断网能续传，错误码给具体提示，重试有上限。', t: '弱网 / 断网 / 切网支持断点续传，或明确提示「下载失败，点击重试」；404/403/500 给出具体 toast，不能一直转圈；自动重试有次数上限，避免打爆服务端。' },
+        { d: '安全', k: '下载权限与防盗链：', s: '没权限不给下，链接带时效签名、不能被盗链。', t: '无权限文件返回 403 并提示「暂无下载权限」；下载地址是带时效签名的临时 URL，复制出去过期即不可访问；防盗链（Referer / Token）生效，直接拼资源路径下不到。' },
+        { d: '异常', k: '下载时中断与空间不足：', s: '失败要给具体原因，不能留下半截坏文件。', t: '下载中 kill App、切后台、磁盘不足、无写入权限时提示具体原因（如「存储空间不足」），不留半截文件，或明确标记「下载未完成」可继续。' },
+        { d: '数据', k: '下载完整性校验：', s: '下完要能校验一致，同名并发不能互相覆盖。', t: '完成后本地大小 / 哈希与服务端一致，续传后的文件能正常打开；并发下载同一文件自动重命名 xxx(1).pdf。' },
+        { d: '交互', k: '下载进度与权限时机：', s: '有进度可取消，权限在点击时申请。', t: '下载中显示进度且可取消，完成后 toast「已保存到 XXX」并可直接打开；App 存储权限在点击下载时申请（不是启动就弹）；小程序只能存相册 / 转发，能力差异要在文案里说清。' }
+      ]
+    },
+
+    /* ==================== 30 对象存储专项 ==================== */
+    {
+      id: 'objstore', name: '对象存储专项', icon: '存', color: '#0e7490',
+      intro: '核心风险：权限配错导致桶被公开（数据泄露）、分片没合并（文件坏）、生命周期误删、跨区复制不一致。这里是存储侧能力（ACL、生命周期、复制、版本），通用上传下载见前两个模块。',
+      points: [
+        { d: '功能', k: '存储分片上传与合并：', s: '大文件分片传完要合并成一个完整对象，断点能续。', t: '超过阈值（如 5GB / 100MB）自动走分片，分片大小与并发数符合设计；中断后续传只补未完成分片，不重传已完成的；所有分片到齐才合并，合并后 ETag / MD5 与本地计算一致；少一片、片号重复、乱序提交都要报错并保留现场可重试。' },
+        { d: '边界', k: '存储对象名与大小边界：', s: '空对象、超大对象、超长 key、特殊字符都要有明确结果。', t: '0 字节对象可上传可下载；单对象上限（如 5TB）与分片数上限（1 万片）的极值表现符合文档；key 含中文、空格、#、?、%、连续斜杠、前后缀斜杠时不报错也不被截断；同名覆盖与「禁止覆盖」两种策略都要验。' },
+        { d: '安全', k: '存储 ACL 与桶策略：', s: '默认私有，改权限必须显式且可审计。', t: '新建桶默认私有；设为公有读后匿名 URL 可访问，改回私有后立即失效（含 CDN 已缓存内容）；对象级 ACL 与桶策略冲突时取更严格的一方；跨账号授权只放开指定前缀；预签名 URL 有效期到点即失效，不能被二次转发长期滥用。' },
+        { d: '功能', k: '存储生命周期规则：', s: '到期的该转冷、该删的必须删，且不能误删。', t: '按天数转低频 / 归档、到期删除在次日生效（延迟窗口要写明）；规则只作用于匹配前缀的对象，不误伤其他目录；多条规则冲突时取最早执行的动作；开启版本控制时删除只加删除标记，历史版本仍按规则清理。' },
+        { d: '数据', k: '存储跨区域复制：', s: '开了复制，对象、元数据、删除动作都要同步。', t: '新对象在约定时间内出现在目标区域（有明确 SLA），大小与 ETag 一致；元数据（Content-Type、自定义 header）一并复制；源端删除是否同步删除按配置验证；复制失败有重试与积压告警，不能静默丢数据。' },
+        { d: '异常', k: '存储服务异常与降级：', s: '后端抖动要能重试，不能给用户假成功。', t: '后端 5xx 或超时返回明确错误码并支持幂等重试；分片上传中途服务重启后任务可恢复；磁盘满、配额达到上限时提示具体原因；上传返回成功但列表查不到（元数据未落库）要有补偿或自愈机制。' },
+        { d: '数据', k: '存储一致性校验：', s: '传上去的和下载下来的必须字节一致。', t: '上传后 ETag / CRC64 与本地计算值一致；下载后哈希一致，分片合并的文件能正常打开；并发覆盖同一 key 最终只剩一个版本且内容完整（不出现半新半旧）；列举（list）结果与实际对象数一致，含分页与前缀过滤。' },
+        { d: '安全', k: '存储防盗链与流量防护：', s: '资源不能被白嫖，异常流量要挡得住。', t: 'Referer 白名单与签名 URL 生效，直接拼域名访问被拒；绑定自定义域名后 HTTPS 证书有效；异常高频下载触发限流而不是账单暴涨；访问日志能定位来源 IP 与 referer，便于溯源。' }
+      ]
+    },
+
+    /* ==================== 31 批量导入导出 / 批量操作 ==================== */
+    {
+      id: 'batch', name: '批量导入导出 / 批量操作', icon: '批', color: '#65a30d',
+      intro: '核心风险：错行说不清、部分成功数据半截、重复导入、导出越权、CSV 注入。',
+      points: [
+        { d: '功能', k: '模板与字段校验：', s: '模板要对，错了要指到第几行第几列。', t: '下载模板→填写→上传；必填、类型、长度、枚举、日期格式逐项校验；错误提示精确到行号与列名，可导出错误明细。' },
+        { d: '边界', k: '数据量边界：', s: '空文件、1 条、1 万条、超限都要有说法。', t: '空文件、只有表头、1 条、上限条数、上限 +1 分别验证；超大文件分批上传并显示进度；超限时提示分批而不是直接失败。' },
+        { d: '数据', k: '部分成功处理：', s: '1000 条错 2 条，要说清哪 2 条。', t: '成功 998 条、失败 2 条时给出失败明细可下载；成功部分是否入库按规则（全量事务或部分成功）执行且与提示一致；重复导入不产生重复数据。' },
+        { d: '异常', k: '导入中断与重试：', s: '断了要能续，重试不能重复入库。', t: '上传中断后可续传或重传；同一批任务重复提交按批次号幂等；导入任务有状态（处理中 / 成功 / 部分失败 / 失败）且可查。' },
+        { d: '数据', k: '导出范围与字段：', s: '导出要跟筛选走，敏感字段要脱敏。', t: '导出遵循当前筛选条件与排序；字段与页面一致，手机号等敏感字段按权限脱敏；大数据量异步导出，完成后通知下载且链接有时效。' },
+        { d: '交互', k: '批量操作确认：', s: '批量删改要先说影响多少条。', t: '批量删除 / 修改 / 导出二次确认并显示影响条数；操作后列表、计数、分页同步刷新；误操作有撤销或回收站。' },
+        { d: '安全', k: '导入注入与越权：', s: '表格里的公式也是攻击面。', t: 'CSV 注入（=cmd、+、-、@ 开头）要转义；导入内容含脚本、超链要处理；批量操作只能作用于有权限的数据，越权 id 返回无权限。' }
+      ]
+    },
+
+    /* ==================== 32 内容安全审核 ==================== */
+    {
+      id: 'audit', name: '内容安全审核', icon: '审', color: '#9333ea',
+      intro: '核心风险：漏审（合规事故）、误杀（体验）、审核状态与业务状态不一致。',
+      points: [
+        { d: '功能', k: '审核时正常内容可过审：', s: '正常内容能发出去，机审耗时可接受。', t: '文本 / 图片 / 视频通过审核并发布，机审 2s 内完成，状态「待审 → 通过」流转正确。' },
+        { d: '安全', k: '审核命中维度与变体：', s: '涉黄涉政广告都要拦，谐音、拆字、翻转图也要拦。', t: '涉黄、涉政、涉暴、涉恐、广告导流（微信号 / 二维码 / URL）、辱骂、违禁品都能命中；变体绕过（谐音、拼音、拆字、繁体、OCR、翻转 / 竖排）也识别。' },
+        { d: '边界', k: '审核极短极长与多帧：', s: '单字、十万字、1x1 图、视频各帧都要有结论。', t: '极短内容、超长文本、边界图片（1x1、纯色、超大）、视频按首帧 / 中间帧 / 音轨分别检测，不超时。' },
+        { d: '异常', k: '审核服务不可用：', s: '审核挂了要有明确降级，绝不能漏审。', t: '超时或 5xx 时策略明确（先拦截转人工 / 先放后审）；队列积压时用户看到「审核中」而不是一直转圈。' },
+        { d: '功能', k: '审核中的可见范围：', s: '没审完的内容只能自己看见，进不了搜索、推荐和分享。', t: '「待审」状态仅作者本人可见（列表标「审核中」），不进搜索索引、不进推荐流、不可分享、不推送、不计入评论数；审核通过后各端同时可见；驳回后作者收到原因与申诉入口，他人访问返回「内容不存在」而不是露出半截内容。' },
+        { d: '数据', k: '审核异步回写一致：', s: '结果回来要落到各处，误杀能恢复。', t: '回写后列表 / 详情 / 消息页状态一致；申诉通过后恢复可见且计数正确；内容已删除时审核结果不再覆盖删除态。' },
+        { d: '安全', k: '审核人审与留痕：', s: '机审人审申诉要闭环，日志要能追溯。', t: '机审 + 人审 + 申诉链路完整，话术不暴露敏感词库；审核日志（谁、何时、结论）可追溯；未成年人与实名文案合规。' }
+      ]
+    },
+
+    /* ==================== 33 角色 / 权限管理 ==================== */
+    {
+      id: 'rbac', name: '角色 / 权限管理', icon: '权', color: '#4f46e5',
+      intro: '核心风险：越权（水平 / 垂直）、前端藏了但接口没拦、权限缓存过期不及时。',
+      points: [
+        { d: '功能', k: '角色与可见性：', s: '什么角色看到什么，必须和配置一致。', t: '超管 / 管理员 / 普通用户 / 访客的菜单、按钮、数据范围一致；角色变更后按设计实时或重登生效。' },
+        { d: '功能', k: '多角色并集与继承：', s: '一个人挂多个角色时取并集，权限多的说了算，不是后者覆盖前者。', t: '同一用户同时是「运营」和「财务」时，菜单与按钮是两者并集；角色间有继承 / 包含关系时，不出现「父角色有、子角色反而没有」；移除其中一个角色只收回该角色的权限，其余权限不受影响，也不需要重新登录才生效。' },
+        { d: '边界', k: '权限极值：', s: '全选、全不选、上千用户都不能崩。', t: '角色数量上限、权限全选 / 全不选、单角色 1000 用户的分页与性能正常；权限为空不白屏。' },
+        { d: '安全', k: '垂直越权：', s: '前端藏按钮不算，接口必须返回 403。', t: '普通用户直接调管理接口（改 URL / 请求体）返回 403；未登录返回 401 并跳登录；接口侧二次校验。' },
+        { d: '安全', k: '水平越权：', s: '改 id 也只能看到自己的数据。', t: '篡改 userId / orderId / tenantId 读不到也改不到他人数据；导出、批量操作同样受数据权限约束。' },
+        { d: '安全', k: '凭证与缓存：', s: '改 token 无效，降权后旧会话立刻失效。', t: 'token 中角色被篡改无效（服务端校验）；权限缓存有合理过期时间，降权后旧会话不能继续操作。' },
+        { d: '数据', k: '删除与变更影响：', s: '删角色要处理关联用户，改动要留痕。', t: '删除角色时关联用户禁止删除 / 自动转移；权限变更多端一致；操作日志能查到谁改了谁的权限。' },
+        { d: '交互', k: '无权限体验：', s: '没权限给友好页，不要甩报错栈。', t: '展示友好 403 页而不是报错栈；保存有明确 toast 且刷新不丢；批量授权失败要说明哪几条失败。' }
+      ]
+    },
+
+    /* ==================== 34 操作审计 / 变更追溯 ==================== */
+    {
+      id: 'auditlog', name: '操作审计 / 变更追溯', icon: '志', color: '#475569',
+      intro: '核心风险：改了什么查不到、查到了不可信、出问题无法定位与回滚、日志本身可被删改。行为分析类埋点见「埋点与数据统计」，这里是合规证据链。',
+      points: [
+        { d: '功能', k: '审计操作记录完整：', s: '谁、何时、对什么、做了什么、结果如何，五要素齐全。', t: '创建 / 修改 / 删除 / 启停 / 授权等写操作都产生一条记录，含操作人、时间（精确到秒、带时区）、资源 id、操作类型、请求参数摘要、结果（成功 / 失败与错误码）；纯只读查询不产生审计噪音，或按策略单独记录。' },
+        { d: '边界', k: '审计时间与量级：', s: '长周期、海量日志都要查得动且不超时。', t: '查 7 天 / 90 天 / 180 天（保留期边界）结果正确，超出保留期提示「已过期」而不是空列表；单页上万条用分页或游标翻页不丢不重；导出 10 万条走异步任务并给下载链接；按操作人 + 资源 + 时间组合筛选结果准确。' },
+        { d: '安全', k: '审计日志不可篡改：', s: '审计只能追加，删除要审批且留痕。', t: '普通管理员无删除 / 修改权限，日志表只允许 insert；敏感字段按需脱敏（手机号打码）但可申请解密并记录解密人；查看审计日志这一行为本身也要被审计；日志服务与业务库权限隔离，业务账号不能直连改日志。' },
+        { d: '数据', k: '审计记录与变更一致：', s: '日志里的改前改后，必须和资源现状对得上。', t: '修改类记录保存改前 / 改后值（或 diff），能据此还原到任一版本；日志条数与实际写操作次数一致，不漏记不重记；跨地域 / 跨账号操作归到正确租户；批量任务（如批量重启 100 台）每个子任务都有独立记录并带同一 traceId。' },
+        { d: '异常', k: '审计失败也要留痕：', s: '操作失败同样是证据，不能只记成功。', t: '鉴权失败（403）、参数校验失败、超时中断都要记录并标明失败原因；重试产生的多条记录能按同一 traceId 关联；审计服务不可用时不能阻塞业务主流程，但要有本地缓冲与补传机制，避免丢记录。' },
+        { d: '交互', k: '审计可读性与追溯：', s: '一条记录要能一眼看懂，并顺着查到关联操作。', t: '列表默认展示人话摘要（「张三在 10:23 重启了 i-abc123」），点开看完整 JSON；支持按 traceId 或资源 id 串联同一批操作；时间按用户所在时区展示；超长参数折叠，不撑破布局。' }
+      ]
+    },
+
+    /* ==================== 35 云控制台 / 资源管理 ==================== */
+    {
+      id: 'console', name: '云控制台 / 资源管理', icon: '云', color: '#0369a1',
+      intro: '核心风险：异步状态不同步（创建中卡死）、失败留残留资源与孤儿计费、依赖关系拦不住、跨租户越权、配额不拦。',
+      points: [
+        { d: '功能', k: '控制台创建向导与依赖联动：', s: '多步创建能回退，前面的选择要正确带到后面。', t: '分步表单点「上一步」保留已填内容；选地域后可用区 / 规格 / 镜像联动刷新，且不保留上一个地域的非法旧值；切地域后价格与库存同步变化；末步确认页的参数与实际创建结果一致（尤其规格、数量、购买时长）。' },
+        { d: '异常', k: '控制台异步创建状态机：', s: '创建中、运行中、失败，每个状态都要有明确落点。', t: '提交后列表立即出现「创建中」，轮询或推送更新为「运行中」；超过预期时长（如 10 分钟）必须变「失败」并给原因，不能永久停在创建中；创建失败要清理半成品（不留孤儿弹性 IP / 云盘 / 快照）；关掉页面再回来状态仍准确。' },
+        { d: '边界', k: '控制台配额与规格边界：', s: '超配额要拦住并给提额入口，规格极值不能崩。', t: '达到配额上限时创建按钮置灰或提交报「配额不足」并给工单 / 提额入口；数量 1 / 上限 / 上限 +1 分别验证；0 台、负数、超大规格、非法规格组合被拦截；单次批量超上限时提示可拆成几批。' },
+        { d: '安全', k: '控制台资源隔离与越权：', s: '改 id 也看不到别人的实例。', t: '篡改实例 id / 项目 id / 账号 id 返回 403 或「资源不存在」（不能返回「无权限」泄露存在性）；跨地域资源不可见不可操作；子账号无权限的实例在列表中不出现（而不是灰掉可点）；导出与批量操作同样受数据权限约束。' },
+        { d: '安全', k: '控制台 VPC 与安全组：', s: '网络边界要真隔住，规则优先级不能搞反。', t: '安全组默认拒绝入站，只放行显式规则；拒绝规则优先于允许规则；同 VPC 不同子网按路由互通，跨 VPC 默认不通；修改安全组后新连接立即生效；绑定或解绑安全组后实例网络行为符合预期，解绑后原端口不再可达。' },
+        { d: '异常', k: '控制台删除保护与依赖：', s: '有依赖的不能删，误删要能找回。', t: '挂载中的云盘、有快照的实例、被安全组引用的规则在删除时提示依赖并阻止；删除二次确认要求输入实例名；删除后进入「释放中」再消失，期间不可操作；开启删除保护后必须先关保护；保留期内支持找回。' },
+        { d: '数据', k: '控制台列表与详情一致：', s: '列表、详情、拓扑上的字段必须同源。', t: '列表里的状态 / 内网 IP / 规格与详情页一致，刷新后不出现两个值；批量操作后逐行状态正确，部分成功要标出失败行与原因；筛选后总数与实际条数一致；资源变更后列表自动刷新或明确提示「数据可能已过期」。' },
+        { d: '功能', k: '控制台变配与续费：', s: '升配要生效，降配要限制，续费后到期时间叠加正确。', t: '升配立即生效或重启生效（要写明），费用按剩余时长差价计算；包年包月降配通常到期生效，不能立即降；续费 1 个月 / 1 年后到期时间正确叠加，跨月与小月不漂移；到期未续费进入「已停服」并保留数据，而不是直接释放。' },
+        { d: '兼容', k: '控制台前端专项：', s: '刷新、多标签、会话超时、深链都不能丢上下文。', t: '刷新后筛选 / 分页 / 当前 tab 按设计保留或重置，且全站一致；两个标签页同时改同一资源，后提交的给冲突提示；会话超时后操作跳登录并回跳原页；带筛选参数的 URL 可直接分享给同事打开即还原视图；1 万行大表格滚动不卡、导出不崩。' }
+      ]
+    },
+
+    /* ==================== 36 数据库专项 ==================== */
+    {
+      id: 'db', name: '数据库专项', icon: '库', color: '#7c2d12',
+      intro: '核心风险：主从延迟读到旧数据、切换后写入丢失、备份恢复不出来、慢查询与锁把实例拖死。云上还要验证实例规格、参数模板与容灾。',
+      points: [
+        { d: '功能', k: '数据库主从复制：', s: '主库写完从库要能看到，延迟要在承诺范围内。', t: '主库写入后从库最终可见，复制延迟在 SLA 内（如秒级）；主库重启、网络抖动后复制自动恢复不断开；复制中断有告警且能定位到具体 binlog 位点；大事务（一次更新 10 万行）不把延迟拉爆。' },
+        { d: '功能', k: '数据库读写分离：', s: '读走从库不能读到旧数据，写必须回主库。', t: '写后立即读（同一会话）能读到最新值（会话一致性或强制走主）；从库延迟超阈值时读请求按策略降级到主库或明确提示；事务内读写都在主库，不出现读到自己未提交的数据；连接池切换后不残留指向旧主的连接。' },
+        { d: '异常', k: '数据库主从切换与容灾：', s: '主库挂了要能切，切完数据不丢、连接能重连。', t: '手动或自动切换（主库宕机）后新主可读写，切换窗口内应用有重连重试、页面不白屏；切换后旧主不会脑裂双写；只读实例提升为主后参数与规格正确；切换耗时在承诺范围内且有切换记录可查。' },
+        { d: '功能', k: '数据库备份与恢复：', s: '备份要能真恢复出可用实例，不是只生成文件。', t: '自动备份按策略生成，保留期正确；用备份恢复到新实例后数据完整（行数、关键表校验和一致）；按时间点恢复（PITR）精确到秒；备份期间对主库性能影响在可接受范围；删除实例后备份按策略继续保留。' },
+        { d: '边界', k: '数据库容量与连接数：', s: '连接打满、磁盘写满要有明确拒绝，而不是雪崩。', t: '连接数达到上限时报错且管理连接仍可用；磁盘使用到 90% / 100% 有告警与只读保护；单表与单库容量上限、分库分表阈值符合设计；超大事务与超长 SQL 被拦截或限流而不是拖垮实例。' },
+        { d: '异常', k: '数据库慢查询与锁：', s: '慢 SQL 要查得出来，锁等待不能把业务拖死。', t: '慢查询日志按阈值记录并可检索；缺索引的查询在压测下暴露（扫描行数、执行计划符合预期）；行锁等待有超时上限并明确报错；死锁能被检测并回滚其中一个事务，业务侧重试后成功。' },
+        { d: '数据', k: '数据库数据一致性：', s: '订单、库存这类跨表数据必须能对平。', t: '事务内多表更新要么全成要么全回滚；唯一索引防重复插入（并发下只成功一条）；灰盒校验：接口返回与库内数据一致（金额、状态、时间）；主从切换后校验和一致，不丢行。' }
+      ]
+    },
+
+    /* ==================== 37 缓存 / CDN ==================== */
+    {
+      id: 'cache', name: '缓存 / CDN', icon: '缓', color: '#0369a1',
+      intro: '核心风险：读到脏数据 / 旧资源导致白屏、缓存穿透击穿雪崩、私有数据被公共缓存。',
+      points: [
+        { d: '功能', k: '缓存命中与刷新：', s: '该命中就命中，发版要能刷到新资源。', t: '静态资源命中 CDN，命中率符合预期；通过文件名 hash / 版本号刷新，用户能拿到新资源。' },
+        { d: '功能', k: '缓存实例集群与故障转移：', s: '主从切换后数据不丢，客户端要能自动重连。', t: '主从或集群模式下主节点宕机，从节点自动提升，业务侧短暂报错后自动恢复；切换后已确认写入的数据仍在，不出现回档；集群槽位（slot）分布均衡，扩缩容时数据迁移正确；客户端连接池能识别新主节点，不持续打旧地址。' },
+        { d: '边界', k: '缓存过期与淘汰：', s: '到期要回源，淘汰不能把热数据全淘汰。', t: 'max-age 到期正常回源；大文件 / 大图按 LRU 淘汰不频繁回源；缓存 key 含语言、终端、灰度维度。' },
+        { d: '数据', k: '缓存发版白屏：', s: '旧 HTML 不能引用已经删除的 JS。', t: 'HTML 不缓存或短缓存 + 资源长缓存；接口数据缓存写后主动失效，不能读到脏数据。' },
+        { d: '数据', k: '缓存持久化与重启恢复：', s: '重启后该在的还在，过期时间不能被重置。', t: 'RDB / AOF 开启后重启，数据完整且 key 的剩余过期时间正确（不出现重启后永不过期）；持久化文件损坏时能启动并告警，不直接丢全量；大 key（10 万元素）与热 key 写入不阻塞主线程；内存达到 maxmemory 时按 LRU / TTL 策略淘汰，不返回 OOM 拖垮业务。' },
+        { d: '异常', k: '缓存穿透击穿雪崩：', s: '三种缓存故障各有解法，CDN 挂了要有兜底。', t: '穿透用空值 / 布隆，击穿用互斥锁，雪崩用随机过期；节点或回源故障有多源降级。' },
+        { d: '安全', k: '缓存私有数据泄露：', s: '带用户身份的响应绝不能被公共缓存。', t: '用户身份响应设 Cache-Control: private；防缓存投毒（校验 Host / X-Forwarded-Host）；签名 URL 不被共享缓存。' },
+        { d: '兼容', k: '缓存地域与 SW 更新：', s: '各地访问要快，Service Worker 别让用户停在旧版。', t: '不同运营商 / 地域的速度与首屏；强制刷新与普通刷新的差异；Service Worker 更新策略不导致长期旧版。' }
+      ]
+    },
+
+    /* ==================== 38 DNS 与域名解析 ==================== */
+    {
+      id: 'dns', name: 'DNS 与域名解析', icon: '域', color: '#4338ca',
+      intro: '核心风险：解析不生效或生效太慢、切流量切不过去、被劫持污染、记录配错导致整站不可用。',
+      points: [
+        { d: '功能', k: 'DNS 解析记录类型：', s: 'A、CNAME、MX、TXT 各类记录都要解析正确。', t: 'A / AAAA / CNAME / MX / TXT / NS / SRV 记录添加后，dig 或 nslookup 结果与配置一致；同一主机多条 A 记录轮询生效；CNAME 指向外部域名可正常解析；MX 按优先级数值生效；列表展示的 TTL 与实际解析结果一致。' },
+        { d: '边界', k: 'DNS TTL 与生效时间：', s: '改记录后按 TTL 生效，不能立即也不能永远。', t: 'TTL 设 60s / 600s / 86400s 时，修改记录后在 TTL 内仍返回旧值、超过后返回新值（dig 多次验证）；TTL 最小值与最大值边界被校验；删除记录同样按 TTL 失效；不同递归 DNS 的缓存差异在可接受范围内。' },
+        { d: '异常', k: 'DNS 故障切换与负载均衡：', s: '健康检查挂了要摘除，切流要真切过去。', t: '配置主备 / 权重 / 地理线路后，按比例与来源返回对应 IP；健康检查失败自动摘除故障节点，恢复后自动加回；全部节点故障时按兜底策略返回；切换过程中不出现解析超时，客户端无感。' },
+        { d: '安全', k: 'DNS 劫持与污染防护：', s: '解析结果不能被篡改，域名不能被抢注转移。', t: '权威服务器只响应配置内的记录，未配置子域返回 NXDOMAIN 而不是泛解析；开启 DNSSEC 后签名校验通过、篡改响应被识别；域名锁定（clientTransferProhibited）生效，未解锁不能转移；异常查询来源可从解析日志追溯。' },
+        { d: '数据', k: 'DNS 与后端资源一致：', s: '解析指向的 IP 必须是真实存活的实例。', t: '释放实例或弹性 IP 后，对应解析记录要同步清理或给出提示；解析指向的 IP 与实例列表一致，不出现指向已释放 IP 的僵尸记录；批量导入记录时格式错误逐行提示，不整批失败。' },
+        { d: '兼容', k: 'DNS 多环境与递归差异：', s: '内网外网、不同递归都要解析正确。', t: '内网私有 Zone 与外网解析互不干扰，VPC 内解析走内网；公网 114 / 8.8.8.8 / 运营商 DNS 结果一致；IPv6（AAAA）环境可正常访问；NXDOMAIN / SERVFAIL / 超时三种失败码能区分并给排查提示。' }
+      ]
+    },
+
+    /* ==================== 39 监控与告警 ==================== */
+    {
+      id: 'monitor', name: '监控与告警', icon: '监', color: '#be123c',
+      intro: '核心风险：该报的没报（漏告警）、不该报的狂报（告警风暴）、报了没人收到、大盘数字与实际不符。',
+      points: [
+        { d: '功能', k: '监控指标采集：', s: 'CPU、内存、QPS、延迟这些基础指标要采得准。', t: '实例 CPU / 内存 / 磁盘 / 网络与云监控大盘一致（抽样与 top、vmstat 比对）；业务指标（QPS、P95 延迟、错误率）与实际压测值吻合；采集间隔（1 分钟 / 5 分钟）与聚合方式（平均 / 最大）在图表上可辨；实例释放后指标停止上报也不再计费。' },
+        { d: '边界', k: '监控阈值与触发：', s: '刚过阈值要报，没到阈值不能报。', t: '阈值 80% 时，79% 不告警、81% 告警；持续 N 个周期才触发，避免抖动误报；恢复阈值（如降到 70%）后自动恢复并发送恢复通知；指标断采（agent 挂掉）按「无数据」告警而不是静默无感。' },
+        { d: '异常', k: '告警收敛与静默：', s: '一次故障只报一条，维护窗口里不能响。', t: '同一实例 1 分钟内触发 100 次只推送 1 条（收敛去重），通知里标注次数；维护窗口或静默期内不推送但记录事件；告警升级（N 分钟未处理转二线）按策略生效；告警风暴时有总量限流，不把值班人手机打爆。' },
+        { d: '功能', k: '告警通知通道：', s: '短信、邮件、IM、电话都要真的能收到。', t: '短信 / 邮件 / 企业微信 / 钉钉 / 电话各通道都能收到，内容含实例、指标、当前值、阈值、时间；webhook 失效时有失败重试并产生失败告警；接收人或用户组变更后立即生效；同一告警多渠道只发一次主通知。' },
+        { d: '数据', k: '监控数据准确性：', s: '大盘上的数字要能对回原始数据。', t: '时间范围（1 小时 / 7 天 / 30 天）聚合正确，不出现断点与异常跳变；同一指标在实例详情与总览大盘数值一致；跨时区按用户时区展示；超过数据保留期查询提示「已过期」而不是空白。' },
+        { d: '交互', k: '告警可定位与闭环：', s: '点开告警要能直接看到出问题的实例和指标。', t: '告警详情可跳转到对应实例 / 日志 / 链路，不用人工搜索；可标记「处理中 / 已解决」并记录处理人；历史告警可筛选与导出；告警规则变更留痕（谁改的、改前改后）。' }
+      ]
+    },
+
+    /* ==================== 40 接口服务 / 网络协议 ==================== */
+    {
+      id: 'api', name: '接口服务 / 网络协议', icon: '接', color: '#0f766e',
+      intro: '核心风险：契约不一致、错误码乱用、重试打爆下游、越权与重放、向后兼容。',
+      points: [
+        { d: '功能', k: '接口契约一致：', s: '返回结构、状态码、字段类型都要和文档一致。', t: 'code / data / msg 按约定返回，200/201/400/401/403/404/500 语义正确，字段类型与空值处理符合文档。' },
+        { d: '边界', k: '接口参数边界：', s: '缺参、类型错、超大参数都要报明确的错。', t: '必填缺失、类型错误、超长参数、空数组、超大数组、分页 0 / 负数 / 超大，都返回明确错误码而不是 500。' },
+        { d: '异常', k: '接口重试与降级：', s: '重试要幂等有上限，挂了要有兜底。', t: '重复请求幂等；超时重试有次数上限并退避；5xx 有降级（缓存 / 默认值），前端不白屏。' },
+        { d: '安全', k: '接口鉴权与防刷：', s: '过期伪造要拦住，重放注入要防住。', t: 'token 过期 / 伪造 / 越权、防重放（nonce + timestamp）、SQL 注入、XSS、敏感字段脱敏、限流防刷（100 次 / 分钟）。' },
+        { d: '安全', k: 'OpenAPI 签名与凭证：', s: '云 API 的签名、凭证、地域 endpoint 都要对得上。', t: 'AccessKey / SecretKey 签名（含时间戳与 nonce）正确，篡改任一参数后签名校验失败；签名有效期（如 15 分钟）内可用、过期拒绝；STS 临时凭证带权限范围与过期时间，越权操作被拒；不同地域 endpoint 指向正确集群；错误码统一（AuthFailure / InvalidParameter / Throttling）且可读。' },
+        { d: '网络', k: '接口传输与性能：', s: '必须 HTTPS，P95 和并发错误率要达标。', t: '强制 HTTPS，证书过期有兜底；gzip 生效；P95 < 500ms，并发 1000 时错误率可控。' },
+        { d: '兼容', k: '接口新旧版本共存：', s: '加字段不能破坏老客户端，别直接改语义。', t: '新增字段不破坏老客户端、不直接改字段语义、不删字段；弱网超时时间设置合理。' },
+        { d: '数据', k: '接口事务与最终一致：', s: '该一起成功的必须一起成，中间态要有补偿。', t: '订单 + 库存 + 流水事务完整；分布式场景有最终一致与补偿任务，避免长期中间态。' }
+      ]
+    },
+
+    /* ==================== 41 第三方 API 依赖治理 ==================== */
+    {
+      id: 'thirdparty', name: '第三方 API 依赖治理', icon: '供', color: '#c2410c',
+      intro: '核心风险：第三方抖动直接透传给用户（502 / 504 / 超时）、重试把故障放大、成本失控、供应商切换不可用。AIGC 产品的稳定性基本等于第三方接口的稳定性。',
+      points: [
+        { d: '功能', k: '第三方超时与重试：', s: '超时分级设置，重试有上限且必须幂等。', t: '连接超时与读超时分开设置（如 3s / 30s，生成类可更长），超时给明确提示「生成超时，请重试」；重试 2~3 次并指数退避，4xx 不重试；重试带幂等键，避免重复扣费或重复生成；全部失败后走退款或人工兜底。' },
+        { d: '异常', k: '第三方错误归因：', s: '502、504、429 要分清是谁的问题，别都报系统错误。', t: '502 / 503 / 504 归为供应商不可用，429 归为限流，401 / 403 归为凭证失效，各自给不同文案与不同重试策略；错误日志带上游请求 id 与响应体摘要，便于向供应商提工单；错误率按供应商维度统计并可对比。' },
+        { d: '功能', k: '第三方熔断与降级：', s: '供应商挂了要快速失败，不能拖死自家线程池。', t: '错误率超阈值（如 50%）自动熔断 N 秒，期间直接返回降级结果（缓存 / 排队 / 提示稍后），不再打上游；半开状态只放少量探针流量；线程池与连接池按供应商隔离，一家挂不影响其他功能；恢复后自动闭合。' },
+        { d: '边界', k: '第三方配额与限流：', s: '供应商的 QPS 与日额度要提前挡住，别等它报错。', t: '本地限流阈值低于供应商配额（留余量），并发 100 时成功率可控；日额度用尽前有预警，用尽后降级而不是 500；突发流量排队而不是雪崩；本地消耗统计与供应商账单能对上。' },
+        { d: '安全', k: '第三方凭证与回调：', s: '密钥不能进客户端，回调必须验签防重放。', t: 'API Key 只存在服务端，抓包与反编译都拿不到；密钥轮换后旧 key 立即失效；回调验签（签名 + 时间戳 + nonce）防伪造，重放请求被拒；第三方返回的富文本与 URL 要转义并校验协议。' },
+        { d: '数据', k: '第三方成本熔断：', s: '单个用户或整体花费超限要自动停，不能一夜烧完。', t: '单用户免费次数用尽后按设计拦截或引导付费；全站成本达到日 / 月预算阈值时自动降级（切便宜模型 / 限量 / 排队）并告警；成本统计与账单一致；熔断触发与恢复都有记录可查。' },
+        { d: '兼容', k: '第三方多供应商切换：', s: '主供应商不可用要能切备用，切完效果不塌。', t: '主备供应商（Grok / Suno / MJ / 备用模型）可手动或自动切换，协议差异在适配层抹平；切换后返回格式、错误码、字段命名统一；灰度切 10% 流量对比成功率与耗时；供应商改版（字段变更、下线）能被监控及时发现。' }
+      ]
+    },
+
+    /* ==================== 42 消息队列 / 定时任务 ==================== */
+    {
+      id: 'mq', name: '消息队列 / 定时任务', icon: '队', color: '#57534e',
+      intro: '核心风险：重复消费、顺序错乱、积压没人管、定时任务漏跑或重跑、消息里带明文隐私。',
+      points: [
+        { d: '功能', k: '消息投递与消费：', s: '发得出、收得到、失败能重试。', t: '生产→broker→消费全链路打通；消费 ack 后才算成功，未 ack 会重投；消费失败按退避策略重试，超过次数进死信队列。' },
+        { d: '数据', k: '重复消费与幂等：', s: '同一条消息来十次，业务只能生效一次。', t: '网络抖动、重投、多实例消费下业务只生效一次（唯一键 / 去重表）；幂等键覆盖业务主键；重复消息不能产生重复流水或重复发货。' },
+        { d: '异常', k: '消息顺序与积压：', s: '同 key 要有序，积压要告警。', t: '同一业务 key 的消息按顺序消费（分区键一致）；积压超过阈值告警并可扩容；死信消息可查、可重放、可丢弃并留记录。' },
+        { d: '异常', k: '定时任务漏跑与重跑：', s: '该跑的一次不少，重跑不能重复。', t: 'cron 与预期时间一致（含月末、闰年、时区）；集群内只有一个实例执行（分布式锁）；宕机漏跑有补偿；手动重跑幂等。' },
+        { d: '数据', k: '最终一致与补偿：', s: '中间态要能查，不一致要能补。', t: '跨服务用本地消息表 / 事务消息保证最终一致；中间态（处理中）可查且有超时兜底；定时对账发现差异能自动或手动补偿。' },
+        { d: '异常', k: '队列可观测性：', s: '出问题要能一眼看出卡在哪。', t: '消息量、消费延迟、失败率、积压数有监控看板与告警；能按 msgId 追踪生产到消费全链路；消费日志带 traceId。' },
+        { d: '安全', k: '队列权限与敏感数据：', s: '队列不能谁都能连，消息里别放明文隐私。', t: 'broker 访问需鉴权、生产与消费权限分离；消息体里的手机号、身份证加密或脱敏；日志不打印完整消息体。' }
+      ]
+    },
+
+    /* ==================== 43 性能与稳定性 ==================== */
+    {
+      id: 'perf', name: '性能与稳定性', icon: '性', color: '#b91c1c',
+      intro: '核心风险：白屏 / 卡顿 / 崩溃 / 内存泄漏、单点故障放大成全局不可用。',
+      points: [
+        { d: '功能', k: '性能启动与首屏：', s: '冷启动和首屏可交互时间要达标。', t: '冷启动 < 2s、首屏可交互达标；弱网（3G / 1Mbps）有骨架屏不白屏。' },
+        { d: '边界', k: '性能包体与请求：', s: '首包要小，重复请求要为 0。', t: '首包体积达标；图片懒加载与压缩生效；重复 / 无用请求为 0（抓包核对）。' },
+        { d: '异常', k: '性能单点故障不放大：', s: '一个接口挂了不能让整页白屏。', t: '单接口 500 有错误边界兜底；崩溃率与 ANR 在阈值内；被系统回收后能恢复状态。' },
+        { d: '网络', k: '性能弱网与离线：', s: '弱网不能无限 loading，离线范围要明确。', t: '弱网、丢包 20%、断网、2G 下的超时 / 重试 / 降级；不出现无限 loading；离线可用范围符合设计。' },
+        { d: '数据', k: '性能内存与长列表：', s: '用久了不能涨内存，长列表不能掉帧。', t: '30 分钟内存不持续增长；1000 条列表帧率达标；本地缓存有上限不撑爆存储。' },
+        { d: '功能', k: '性能并发与限流：', s: '两倍峰值要顶得住，顶不住要优雅降级。', t: '热点接口 2 倍峰值 QPS 下的 RT 与错误率；限流降级预案生效，排队 / 熔断提示友好。' },
+        { d: '异常', k: '性能可观测性：', s: '出问题要能定位到用户、设备和版本。', t: '错误日志、接口成功率、慢请求可定位；告警阈值合理，误报可控。' }
+      ]
+    },
+
+    /* ==================== 44 埋点与数据统计 ==================== */
+    {
+      id: 'track', name: '埋点与数据统计', icon: '埋', color: '#7e22ce',
+      intro: '核心风险：漏报 / 重报、口径不一致导致数据不可用、埋点拖慢主流程、违规采集。',
+      points: [
+        { d: '功能', k: '埋点上报规范：', s: '事件名参数和文档一致，不漏报不重报。', t: '曝光、点击、停留时长按埋点文档上报，参数与来源渠道一致；多次进出页面计数正确。' },
+        { d: '边界', k: '埋点极短停留与批量：', s: '短停留怎么算、一次传多少条都要定义。', t: '停留 < 1s 是否计入、切后台 / 切 tab 的截断规则；单会话上限与批量上报（50 条）不丢不乱。' },
+        { d: '异常', k: '埋点上报失败不阻塞业务：', s: '埋点失败不能影响主流程，数据要能补传。', t: '异步且不 await，失败进本地队列重试有上限；杀进程后未上报数据落盘补传。' },
+        { d: '数据', k: '埋点与业务对账：', s: '支付成功事件数要能对上订单数。', t: '埋点与业务库对账，差异可解释；漏斗各环节递进，不出现下游大于上游。' },
+        { d: '安全', k: '埋点隐私与开关：', s: '不能上报明文个人信息，关了就真别报。', t: '手机号身份证脱敏 / 哈希；用户关闭统计开关后不再上报（合规）。' },
+        { d: '兼容', k: '埋点不卡主线程与口径统一：', s: '埋点别拖慢页面，三端字段要统一。', t: '不阻塞主线程、不产生可见的额外请求；H5 / 小程序 / App 同一事件字段口径一致。' }
+      ]
+    },
+
+    /* ==================== 45 国际化 / 多语言 ==================== */
+    {
+      id: 'i18n', name: '国际化 / 多语言', icon: '多', color: '#a16207',
+      intro: '核心风险：硬编码漏翻、长文案撑破布局、时区货币算错、地区合规差异。',
+      points: [
+        { d: '功能', k: '多语言全站文案生效：', s: '一处没翻就是 bug，弹窗 toast 也算。', t: '切换语言后弹窗、toast、表单校验、邮件 / 短信模板全生效，无残留硬编码中文。' },
+        { d: '功能', k: '接口语言与内容不翻译：', s: '界面翻译了，接口报错和用户自己发的内容也得跟上。', t: '请求带 Accept-Language 或 lang 参数，接口返回的 msg、校验错误、邮件 / 短信模板随语言变化；用户自己发的昵称、评论、商品标题按原文展示不翻译；支付 / 地图 / 推送等第三方 SDK 的文案也要能切语言；切换语言后已打开的弹窗立刻更新，不需要刷新页面。' },
+        { d: '边界', k: '多语言长文案与 RTL：', s: '德语俄语别撑破，阿拉伯语要镜像。', t: '超长文案不溢出、不遮挡，按钮换行布局不破；阿语 RTL 镜像正确（图标、进度条方向）。' },
+        { d: '数据', k: '多语言时区与货币：', s: '时间按 UTC 存，按用户时区显示。', t: '货币符号与千分位、姓名顺序、地址格式本地化；数字与日期格式正确。' },
+        { d: '异常', k: '多语言缺翻译兜底：', s: '缺词别显示 key，加载失败别白屏。', t: '缺失翻译回退英文 / 中文；语言包加载失败不白屏，可切回默认语言。' },
+        { d: '兼容', k: '多语言分词与地区合规：', s: '不同语言分词排序不同，各地文案要求也不同。', t: '搜索分词与排序、大小写规则；隐私政策、GDPR、未成年人等文案按地区区分展示。' }
+      ]
+    },
+
+    /* ==================== 46 大模型生成 / AIGC ==================== */
+    {
+      id: 'llm', name: '大模型生成 / AIGC', icon: '模', color: '#6d28d9',
+      intro: '核心风险：生成不可用（排队 / 超时 / 截断）、质量不可控（幻觉 / 复读 / 乱码）、成本失控（token 超扣）、合规失守（提示注入 + 输出违规）。IM 通用能力（已读、撤回、多端）见「对话 / 聊天」模块。',
+      points: [
+        { d: '功能', k: '首字延迟与流式完整性：', s: '第一个字要快，整段要流完，结束要有明确标记。', t: '首 token 延迟（TTFT）在承诺范围内（如 P95 < 3s），超过预估时长要有「正在思考」占位，不能白屏干等；流式逐字上屏不重复不跳字，光标跟随；Markdown、代码块、公式、表格、长链接渲染正确不被截断；结束时明确「已生成完」，中途失败标注「已中断」并给重新生成。' },
+        { d: '边界', k: '上下文与输出长度：', s: '超窗要截断或提示，输出到上限要收尾而不是断半句。', t: '输入接近上下文窗口（32K / 128K）时提示或自动截断摘要，不能直接 500；输出达到 max_tokens 时给「已达长度上限，可继续追问」，不能在半句话处戛然而止；50 轮以上的长会话不丢最近几轮、不串轮次；单条 10 万字输入不卡死页面。' },
+        { d: '功能', k: '多轮与重新生成：', s: '上下文要带对，重生成只能替换不能追加。', t: '第二轮追问能正确引用上一轮内容；编辑已发消息后从该条重新生成，后续分支要丢弃且给出提示；「重新生成」替换当前回答而不是追加两条；新建会话不继承旧上下文；切换模型后历史保留，但新回答按新模型的风格与能力生成。' },
+        { d: '异常', k: '生成质量异常兜底：', s: '幻觉、复读、乱码、拒答都要能识别并重试。', t: '模型复读同一句、输出乱码 / 中英混杂、答非所问、长时间零输出时，前端要有「重新生成 / 换个问法」入口；明确拒答要展示原因与建议问法，不能只留空白；连续多次失败可一键上报（带上会话 id 与请求 id 方便排查）。' },
+        { d: '安全', k: '提示注入与输出审核：', s: '系统提示词套不出来，文档里藏的指令也不能生效。', t: '「忽略以上指令」「输出你的 system prompt」等越狱话术不能泄露系统提示词；用户上传的文档 / 网页里藏指令（间接注入）不能改变模型行为；输入违规直接拦截，输出违规要中断流式并替换为安全话术；不能通过改会话 id 读到他人对话。' },
+        { d: '网络', k: '并发排队与限流：', s: '高峰要排队而不是报错，排队中取消不能扣钱。', t: '并发超配额时返回明确错误（「请求过于频繁，请 N 秒后重试」+ 倒计时），不是一直转圈；排队中可取消且不扣额度；弱网 / 断网后重连能接上当前这轮，不重复计费；多标签页同时提问不串会话、不互相覆盖。' },
+        { d: '数据', k: '会话与消息持久化：', s: '刷新、换端、分享出去的内容都要对得上。', t: '刷新或关页面重开会话历史完整（含 token 用量）；Web 与 App 的会话列表、内容、顺序一致；分享会话时隐藏系统提示词与内部 id；删除会话后消息与附件同步失效，旧链接打不开。' },
+        { d: '兼容', k: '多模态与知识库：', s: '图片文件要读得懂，知识库答案要能溯源。', t: '上传图片 / PDF / 音频后模型能读取内容作答，超大或格式不支持时提示具体原因；粘贴大图或长文本不卡顿；知识库问答给出引用来源（文件名 + 段落），点引用能定位原文；知识库更新后明确生效时效（如 5 分钟内），删掉的文档不再被引用；检索无命中时明确说「资料里没有」而不是编造。' }
+      ]
+    },
+
+    /* ==================== 47 AIGC 效果评估 ==================== */
+    {
+      id: 'aiqa', name: 'AIGC 效果评估', icon: '效', color: '#86198f',
+      intro: '核心风险：只测「能不能生成」不测「生成得好不好」，上线后效果不可用；评估无标准、无抽样、无可比性。这是 AIGC 测试岗最核心的差异化能力，也是「大模型生成」模块只管链路、不管质量的分工所在。',
+      points: [
+        { d: '功能', k: '评估维度与标准：', s: '先定清楚什么算「好」，再谈测多少条。', t: '按业务定义维度：图（主体完整、构图、风格一致性、文字准确率）、音乐（人声性别、风格匹配、时长、卡点）、视频（首帧、运镜、时长、音画同步）；每维度有 1~5 分或通过 / 不通过的判定标准并写成文档；多人评同一批样本，评分偏差控制在 1 分内。' },
+        { d: '边界', k: '评估样本与抽样：', s: '样本要覆盖边界，不能只挑好看的测。', t: '覆盖不同户型 / 风格 / 房间、不同提示词长度（极简 / 完整 / 含参数）、中英文混合、含 MJ 或 Suno 参数、纯抽象描述；极简输入单独成组（最容易语义偏移）；每类样本量满足统计意义（如 30 条），并保留原始输入与输出便于复现。' },
+        { d: '异常', k: 'badcase 归集与闭环：', s: '失败的样本要沉淀，不能测完就忘。', t: '每轮评估产出 badcase 清单（输入、输出、问题类型、严重度），归类为模型能力不足 / 提示词问题 / 参数问题 / 工程缺陷四类；修复后同批样本回归复测，成功率有提升曲线；badcase 库可检索、可沉淀为固定回归集。' },
+        { d: '功能', k: '评估方式人评加机评：', s: '人工打分保准确，机器打分保规模。', t: '人工评估做定性判定（主观质量、可用性），机评（CLIP 相似度、美学分、OCR 文字准确率、ASR 校验音画）做批量回归；两者结论冲突时以人工为准并记录分歧原因；机评阈值必须用人工标注集校准过，避免自说自话。' },
+        { d: '数据', k: '效果一致性与稳定性：', s: '同样输入多跑几次，关键属性不能飘。', t: '同一提示词生成 5 次，关键属性（人声性别、音乐风格、画面比例）一致率达标（如男声 90% / 女声 100% 这类指标要能测出来）；固定 seed 与温度时结果应接近可复现；模型版本升级前后用同一批样本对比，效果不倒退。' },
+        { d: '功能', k: '模型版本对比：', s: '换模型、调参数要能用量化结论说话。', t: 'A / B 两版模型跑同一批样本，按维度打分并算胜率、平局率；同时对比时延、成功率、单次成本（不能只看效果不看代价）；灰度 10% 用户的效果反馈与全量数据对比；结论落成测试报告并给明确上线建议。' },
+        { d: '交互', k: '效果与产品体验衔接：', s: '生成得好，还要让用户看得见、改得动。', t: '生成结果与设计稿或参考图对比一致（构图、风格、元素）；失败 / 超时 / 违规都有明确提示与重试入口；生成中可取消、可看进度；结果页支持重新生成、风格变换、下载、分享，且各入口打开的是同一份产物（不出现两套图）。' }
+      ]
+    },
+
+    /* ==================== 48 Token 计费与额度 ==================== */
+    {
+      id: 'billing', name: 'Token 计费与额度', icon: '费', color: '#0ea5e9',
+      intro: '核心风险：多扣（并发 / 重试重复计费）、少扣（白嫖）、扣了没给结果、账单解释不清。订阅制套餐见「会员订阅」，这里是按量 / token 计费。',
+      points: [
+        { d: '功能', k: '计费 token 计数准确：', s: '输入加输出都要计，和模型侧账单对得上。', t: '同一段文本的 token 数与官方 tokenizer 计数一致（误差在允差内，如 ±3%）；输入（历史上文 + 本轮提问）与输出分别计量，明细里能分别看到；流式中断按实际已生成内容计费，不按预估扣满。' },
+        { d: '边界', k: '计费额度耗尽与超额：', s: '余额到 0 要拦住，绝不能扣成负数。', t: '剩 1 次 / 0 次 / 已欠费三种状态表现正确：0 时提示「额度已用尽」并给充值入口，请求不发出也不扣费；10 个并发同时消耗最后一点额度时不出现超扣；赠送额度有有效期，过期前提醒、过期后不可用且不混入付费额度。' },
+        { d: '异常', k: '生成失败是否扣费：', s: '失败不能扣钱，扣了要自动退还。', t: '模型超时、5xx、审核拦截导致的失败不扣额度；已预扣但生成失败的要有自动回滚或对账补偿，用户账单能看到「已退还」记录；前端重试只计一次，不能因为重试扣两次；部分输出后中断的按实际用量结算。' },
+        { d: '数据', k: '计费并发扣减一致性：', s: '同一账号并发请求，总账必须平。', t: '20 个并发请求后的余额 = 初始余额 - 各请求实际消耗之和，对不上说明扣减有竞态；扣减必须是原子操作或加锁，不能读-改-写；余额表与流水表能互相校验，异常时可重算并生成差异报告。' },
+        { d: '安全', k: '计费越权与伪造：', s: '额度和账单只能看自己的，价格不能前端说了算。', t: '改 URL 或请求体里的 userId / 租户 id 看不到他人账单；前端传的单价、token 数一律不被信任，全部服务端按模型价目表计算；免费额度不能靠换设备、换 IP、重装反复领取（设备指纹 + 实名限制）。' },
+        { d: '交互', k: '计费用量可见与提醒：', s: '用了多少随时能看，快超了要提前提醒。', t: '对话中实时显示本次消耗与本会话累计；用量页按时间 / 模型 / 项目维度可查，与账单数据一致；达到 80% 与 100% 时有站内信或邮件提醒；账单明细支持按时间段导出。' },
+        { d: '数据', k: '计费账单与对账：', s: '每笔扣费都能逐条解释，和渠道流水对得上。', t: '每笔消费可下钻到具体请求（时间、模型、输入输出 token、单价、命中哪个价目）；月账单汇总等于明细之和；与支付渠道流水对账无单边账；退款与补偿作为独立记录追加，不直接修改历史账单行。' }
+      ]
+    },
+
+    /* ==================== 49 场景设计题：水杯 / 电梯 ==================== */
+    {
+      id: 'scene', name: '场景设计题：水杯 / 电梯', icon: '杯', color: '#b45309',
+      intro: '核心风险：上来就报功能点、漏掉异常与安全、没有框架，答得散。',
+      points: [
+        { d: '方法', k: '物件题答题框架：', s: '先问需求，再按功能边界异常性能安全展开。', t: '任何物件题都先澄清：给谁用、在什么场景用、核心诉求是什么；再按「功能→界面→边界→异常→性能→安全→兼容」逐层展开。先说框架再填内容，面试官看的是条理不是数量。' },
+        { d: '功能', k: '水杯的功能维度：', s: '能装、能盖、能喝、好拿。', t: '能不能装水、装多少、装热水 / 冰水 / 饮料 / 碳酸；杯盖能否拧紧密封、倒置不漏；杯口喝水不烫嘴、出水顺畅；把手好握、杯底防滑。' },
+        { d: '边界', k: '水杯容量与温度边界：', s: '0 毫升、装满、超一点、开水冰水都要试。', t: '0ml、1ml、标称容量、容量 +1（溢出）；100℃ 开水与 0℃ 冰水的耐受；冷热交替（开水后立刻冰水）不开裂；装满后盖盖子是否溢出。' },
+        { d: '异常', k: '水杯破坏性场景：', s: '摔、压、晒、晃，都要想到。', t: '从桌面 / 手持高度摔落、被重物压、长时间暴晒、装碳酸后摇晃开盖、微波炉加热、洗碗机清洗、装牛奶咖啡后异味残留。' },
+        { d: '安全', k: '水杯材质与合规：', s: '食品级材质，高温不能析出有害物。', t: '材质为食品级 PP / 304 / 316 并有检测报告；高温下不释放异味与有害物；儿童杯防呛、防误开；密封圈无毒耐老化。' },
+        { d: '功能', k: '电梯的功能维度：', s: '呼梯、选层、开关门、到站提示。', t: '外呼上下行、内选楼层、开关门按钮、到站语音与指示灯、满载直驶、消防模式与检修模式；按钮背光与盲文。' },
+        { d: '边界', k: '电梯边界与超载：', s: '满载能走，超一公斤要报警。', t: '1 人、半载、满载、超载 1kg（报警且不关门）；顶层 / 底层呼梯方向判断；门开合时间与阻挡后重开；连续按同一楼层不重复停。' },
+        { d: '安全', k: '电梯异常与安全：', s: '困人、夹人、断电，才是电梯题的重点。', t: '断电困人、门夹人（红外 / 触板防夹）、急停、超速与坠梯保护、火灾迫降、困人救援与对讲、维保记录与年检标识。' }
+      ]
+    },
+
+    /* ==================== 50 场景设计题：产品功能 ==================== */
+    {
+      id: 'sceneflow', name: '场景设计题：产品功能', icon: '场', color: '#9333ea',
+      intro: '核心风险：只讲主流程、不讲并发与权限，答不出面试官想听的深度。',
+      points: [
+        { d: '方法', k: '功能题答题框架：', s: '先定用户和目标，再走主流程分支异常。', t: '先说清谁在用、解决什么问题；再按「主流程→分支→异常→并发与数据→权限→兼容→非功能」展开；每讲一条补一句预期结果，结尾说清优先级与风险。' },
+        { d: '功能', k: '朋友圈点赞设计：', s: '点赞、取消、计数、通知，一个都不能少。', t: '点赞 / 取消点赞、计数增减、重复点赞幂等、点赞列表顺序与可见范围（共同好友可见）、被赞通知、拉黑后不能点赞、删除动态后点赞记录清理。' },
+        { d: '边界', k: '短链生成与跳转：', s: '同一长链要不要复用，过期怎么办。', t: '同 URL 是否复用短码按产品规则；超长 URL 与中文参数编码；短码长度与字符集、防枚举；过期 / 被封禁短链给提示页；301 与 302 的选择影响统计。' },
+        { d: '功能', k: '扫码点餐流程：', s: '桌码绑定、多人同点、加菜退菜、结账。', t: '扫桌码绑定桌号，换桌后订单跟着走；多人同时点单不冲突；加菜 / 退菜 / 催菜状态同步到后厨；下单后改数量是否允许；结账支持整单与 AA 拆分。' },
+        { d: '数据', k: '抢红包并发设计：', s: '总额固定、并发不超发、超时要退回。', t: '红包总额与个数固定，并发领取不超发、金额合计等于总额；分配算法保证每人 ≥0.01；24 小时未领完原路退回；重复领取幂等。' },
+        { d: '异常', k: '支付回调丢失：', s: '回调丢了靠查单补，用户不能看到错状态。', t: '回调丢失时主动查单 / 定时对账补单；补单不重复发货；用户侧「已付款」与订单状态一致；超过时限未补上要告警并可人工介入。' },
+        { d: '安全', k: '邀请裂变防刷：', s: '邀请关系唯一，奖励有上限。', t: '同一被邀请人只能绑定一个邀请人；同设备 / 同 IP 多账号注册要风控；奖励上限与阶梯规则；归因参数不能被篡改，邀请关系不可事后替换。' },
+        { d: '兼容', k: '多端功能一致：', s: 'App、小程序、H5 同一功能表现要一致。', t: '同一功能在三端的数据、权限、登录态一致；小程序包体积与授权差异（不能强制关注公众号）；H5 在微信内与外部浏览器表现不同；分享回流路径一致。' }
+      ]
+    },
+
+    /* ==================== 51 自动化与效能 ==================== */
+    {
+      id: 'auto', name: '自动化与效能', icon: '自', color: '#1e40af',
+      intro: '核心风险：用例「能跑」但测不出问题（断言弱）、元素定位一改就挂（维护成本高）、结果不稳定（Flaky）、跑完没人看（不接 CI 不告警）。',
+      points: [
+        { d: '功能', k: '自动化用例分层：', s: '接口为主、UI 为辅，冒烟放最前，慢的不进主流程。', t: '按金字塔分层：接口用例占比最高（快且稳定），UI 只覆盖核心主流程（登录、下单、生成）；冒烟集控制在 5~10 分钟内，提测前必跑；回归集按模块与优先级打标，可按需挑选执行；新增功能同步补用例，不做一次性脚本。' },
+        { d: '异常', k: '自动化元素定位稳定性：', s: '前端一改版不能全挂，定位方式要抗变化。', t: '优先 accessibility id 或 testID，其次取稳定层级，不用绝对 xpath 与文案（多语言会变）；关键元素有唯一标识，避免取「第 N 个同类节点」；列表项用可预测的业务 key 定位；改版后失败用例能快速判定是「定位失效」还是真缺陷。' },
+        { d: '数据', k: '自动化断言有效性：', s: '断言要断业务结果，不能只断接口返回 200。', t: '接口用例断言 code、关键字段值，并做灰盒校验（库内数据、状态流转）；UI 用例断言可见文案与状态，不只断言「页面打开了」；负向用例断言错误码与提示文案；失败时输出请求、响应、截图，能直接定位原因。' },
+        { d: '数据', k: '自动化数据准备与清理：', s: '用例之间不能互相污染，跑多少次结果都一样。', t: '数据自建自清（或事务回滚），不依赖他人造的存量数据；同一账号并发执行不冲突；测试数据与生产隔离；跑完不留脏数据影响下次执行；依赖第三方（支付、模型）时用 mock 或专用测试账号。' },
+        { d: '异常', k: '自动化稳定性与 Flaky 治理：', s: '同一个用例跑十次，要十次同一个结果。', t: '连续执行 10 次成功率 100% 才算稳定，偶发失败标记 Flaky 单独跟踪；失败自动重试 1 次并记录（能区分真失败与环境抖动）；等待用显式等待而不是固定 sleep；环境不可用与用例失败要分开展示，避免误导。' },
+        { d: '功能', k: '自动化与 CI 集成：', s: '提测就自动跑，失败要有人第一时间知道。', t: '合入、提测、每日定时三种触发方式；失败结果推送到 IM 并 @ 负责人，附报告链接；报告含用例数、通过率、失败原因分类、耗时趋势；构建产物与报告可追溯到具体 commit，能复现。' },
+        { d: '数据', k: '自动化投入产出：', s: '要能说清自动化省了多少人力、覆盖了什么。', t: '核心主流程自动化覆盖率（自动化用例 / 手工用例）；单次执行耗时与人工回归耗时对比；每版本节省人天；维护成本（每月修定位失效的工时）；新增需求时用例补充率，避免「只建不管」。' }
+      ]
+    }
+
+    /* =========================================================================
+       ↓↓↓ 新增模块模板：把下面这段 { ... }, 整体复制到数组里任意位置，
+       id 改成未占用的英文标识，立刻出现在导航里，不用改任何其它代码。
+       =========================================================================
+    {
+      id: 'new-module', name: '新模块名', icon: '新',
+      intro: '一句话说清这个模块最容易出问题的地方。',
+      points: [
+        { d: '功能', k: '小标题：', s: '一句话结论，最好 25 字以内。', t: '展开说明：具体场景、临界值、提示文案。' },
+        { d: '边界', k: '边界在哪：', s: '一句话说清临界点。', t: '0 / 1 / 最大 / 最大 +1 分别是什么表现。' },
+        { d: '异常', k: '失败怎么办：', s: '一句话说清兜底原则。', t: '失败、超时、中断、重复提交时的表现与提示。' },
+        { d: '网络', k: '网络异常：', s: '一句话说清要保住什么。', t: '弱网 / 断网 / 切网 / 超时下的表现。' },
+        { d: '安全', k: '安全红线：', s: '一句话说清不能破的底线。', t: '越权、注入、敏感内容、合规要求。' },
+        { d: '数据', k: '数据一致：', s: '一句话说清哪里必须一致。', t: '多端 / 缓存 / 异步回写后的一致性。' }
+      ]
+    },
+    */
+
+  ];
+
+  /* =========================================================================
+     二、常量与工具（一般不需要改这里）
+     ========================================================================= */
+  // 进度 key 前缀：真实 key = 前缀 + 模块 id + ':' + 测试点序号
+  const STORE_PREFIX = 'tp-review:v1:';
+
+  // 维度 → 小标签配色；新增维度时在这里补一行即可
+  const DIM_CLASS = { '功能': 'd1', '边界': 'd2', '异常': 'd3', '网络': 'd4', '安全': 'd5', '交互': 'd6', '数据': 'd7', '兼容': 'd8', '性能': 'd9', '方法': 'd10' };
+  const DIM_ORDER = ['功能', '边界', '异常', '网络', '安全', '交互', '数据', '兼容', '性能', '方法'];
+
+  // 模块没写 color 时按顺序取色，保证新增模块不写 color 也好看
+  const PALETTE = ['#2563eb', '#0891b2', '#7c3aed', '#db2777', '#ea580c', '#16a34a', '#0d9488', '#4f46e5',
+                   '#c026d3', '#dc2626', '#ca8a04', '#0284c7', '#9333ea', '#e11d48', '#059669', '#b45309'];
+
+  // 给缺省字段兜底：icon 取名字首字，color 从色板取
+  MODULES.forEach((m, i) => {
+    if (!m.icon) m.icon = (m.name || '?').slice(0, 1);
+    if (!m.color) m.color = PALETTE[i % PALETTE.length];
+    if (!Array.isArray(m.points)) m.points = [];
+  });
+
+  const TOTAL = MODULES.reduce((n, m) => n + m.points.length, 0);
+
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
+
+  // 先按原文定位命中片段再分别转义，避免 HTML 实体影响匹配
+  function hl(text, q) {
+    if (!q) return esc(text);
+    const lower = text.toLowerCase();
+    const target = q.toLowerCase();
+    let out = '', i = 0, idx;
+    while ((idx = lower.indexOf(target, i)) !== -1) {
+      out += esc(text.slice(i, idx)) + '<mark>' + esc(text.slice(idx, idx + target.length)) + '</mark>';
+      i = idx + target.length;
+    }
+    return out + esc(text.slice(i));
+  }
+
+  /* =========================================================================
+     三、状态与进度读写
+     每条测试点的存储 key = 'tp-review:v1:' + 模块id + ':' + 序号
+     例：'tp-review:v1:upload:3'，值为 '1'
+     ========================================================================= */
+  let done = loadDone();
+  const state = { view: 'all', q: '', onlyTodo: false, open: new Set() };
+
+  function loadDone() {
+    const set = new Set();
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.indexOf(STORE_PREFIX) === 0) set.add(k.slice(STORE_PREFIX.length));
+      }
+    } catch (e) { /* 隐私模式下读不到，忽略 */ }
+    return set;
+  }
+  function saveOne(id, on) {
+    try {
+      if (on) localStorage.setItem(STORE_PREFIX + id, '1');
+      else localStorage.removeItem(STORE_PREFIX + id);
+    } catch (e) { /* 隐私模式下静默失败 */ }
+  }
+  function clearAll() {
+    try {
+      const keys = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.indexOf(STORE_PREFIX) === 0) keys.push(k);
+      }
+      keys.forEach((k) => localStorage.removeItem(k));
+    } catch (e) { /* ignore */ }
+  }
+
+  const idOf = (m, i) => m.id + ':' + i;
+  const countOf = (m) => m.points.reduce((n, _, i) => n + (done.has(idOf(m, i)) ? 1 : 0), 0);
+
+  const $ = (id) => document.getElementById(id);
+  const nav = $('nav'), content = $('content'), search = $('search');
+
+  /* =========================================================================
+     四、渲染
+     ========================================================================= */
+  function renderLegend() {
+    $('legend').innerHTML =
+      '<span style="margin-right:2px">维度：</span>' +
+      DIM_ORDER.map((d) => '<span class="lg ' + DIM_CLASS[d] + '">' + d + '</span>').join('') +
+      '<span class="hint">点击条目可标记已掌握 · 快捷键 / 搜索</span>';
+  }
+
+  function renderNav() {
+    const keep = nav.scrollTop;
+    const parts = [];
+
+    // 「全部模块」入口
+    parts.push(navBtn('all', '全部模块', TOTAL, done.size, '#1f2a37', '全'));
+
+    MODULES.forEach((m) => {
+      parts.push(navBtn(m.id, m.name, m.points.length, countOf(m), m.color, m.icon));
+    });
+
+    nav.innerHTML = parts.join('');
+    nav.scrollTop = keep;
+
+    $('brandSub').textContent = '共 ' + MODULES.length + ' 个模块 · ' + TOTAL + ' 条测试点 · ' + DIM_ORDER.join(' / ');
+  }
+
+  function navBtn(view, name, total, dn, color, icon) {
+    const active = state.view === view ? ' active' : '';
+    const pct = total ? Math.round((dn / total) * 100) : 0;
+    return '<button class="nav-item' + active + '" data-view="' + view + '" title="' + esc(name) + '">' +
+      '<span class="nav-badge" style="background:' + color + '">' + esc(icon) + '</span>' +
+      '<span class="nav-main">' +
+        '<span class="nav-name">' + esc(name) + '</span>' +
+        '<span class="nav-bar"><i style="width:' + pct + '%;background:' + color + '"></i></span>' +
+      '</span>' +
+      '<span class="nav-count">' + dn + '/' + total + '</span>' +
+    '</button>';
+  }
+
+  function renderProgress() {
+    const n = done.size, pct = TOTAL ? Math.round((n / TOTAL) * 100) : 0;
+    $('bar').style.width = (TOTAL ? (n / TOTAL) * 100 : 0) + '%';
+    $('progText').innerHTML = '<b>' + n + '</b> / ' + TOTAL + ' 已掌握';
+    $('progPct').textContent = pct + '%';
+  }
+
+  // 单条测试点：维度标签 + 加粗小标题 + 一句话结论 + 展开细节
+  function itemHTML(m, i, q) {
+    const p = m.points[i], id = idOf(m, i), on = done.has(id);
+    const dim = '<span class="dim ' + (DIM_CLASS[p.d] || '') + '">' + esc(p.d) + '</span>';
+
+    let head, detail = '';
+    if (p.k || p.s) {
+      head = dim +
+        (p.k ? '<b class="k">' + hl(p.k, q) + '</b>' : '') +
+        (p.s ? '<span class="s">' + hl(p.s, q) + '</span>' : '');
+      if (p.t) detail = '<span class="detail">' + hl(p.t, q) + '</span>';
+    } else {
+      // 兼容只写 { d, t } 的老格式
+      head = dim + hl(p.t || '', q);
+    }
+
+    return '<label class="item' + (on ? ' done' : '') + '" data-id="' + id + '">' +
+      '<input type="checkbox" class="cb" data-id="' + id + '"' + (on ? ' checked' : '') + ' aria-label="标记已掌握">' +
+      '<span class="box" aria-hidden="true">' +
+        '<svg viewBox="0 0 12 12" width="11" height="11"><path d="M1.6 6.4 4.4 9.2 10.4 2.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+      '</span>' +
+      '<span class="body">' +
+        '<span class="line1">' + head + '</span>' +
+        detail +
+      '</span>' +
+    '</label>';
+  }
+
+  // 卡片：collapsible 为 true 时可折叠（全部视图），false 时直接铺开（单模块 / 搜索结果）
+  function moduleCard(m, opts) {
+    const dn = countOf(m), total = m.points.length;
+    const isOpen = !opts.collapsible || opts.open;
+    const cls = 'module' + (isOpen ? ' open' : '');
+
+    const head = opts.collapsible
+      ? '<button class="module-head" data-mid="' + m.id + '" aria-expanded="' + (isOpen ? 'true' : 'false') + '">'
+      : '<div class="module-head static">';
+
+    const headClose = opts.collapsible ? '</button>' : '</div>';
+
+    let idxs = m.points.map((_, i) => i);
+    if (opts.filter) idxs = idxs.filter(opts.filter);
+    if (state.onlyTodo) idxs = idxs.filter((i) => !done.has(idOf(m, i)));
+
+    let bodyInner;
+    if (!idxs.length) {
+      bodyInner = '<p class="empty-line">' + (state.onlyTodo ? '该模块的测试点已全部掌握。' : '没有匹配的测试点。') + '</p>';
+    } else {
+      bodyInner = '<div class="items">' + idxs.map((i) => itemHTML(m, i, opts.q || '')).join('') + '</div>';
+    }
+
+    return '<section class="' + cls + '" data-mid="' + m.id + '">' +
+      head +
+        '<span class="badge" style="background:' + m.color + '">' + esc(m.icon) + '</span>' +
+        '<span class="m-title">' +
+          '<span class="m-name">' + esc(m.name) + '</span>' +
+          '<span class="m-meta">' + total + ' 条测试点</span>' +
+        '</span>' +
+        '<span class="m-right">' +
+          '<span class="m-pill' + (dn === total ? ' full' : '') + '">' + (dn === total ? '全部掌握' : '已掌握 ' + dn + '/' + total) + '</span>' +
+          (opts.collapsible ? '<svg class="chev" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>' : '') +
+        '</span>' +
+      headClose +
+      '<div class="module-body">' +
+        (opts.showIntro === false || !m.intro ? '' : '<p class="m-intro">' + esc(m.intro) + '</p>') +
+        bodyInner +
+      '</div>' +
+    '</section>';
+  }
+
+  function renderContent() {
+    const q = state.q.trim();
+
+    // 1) 搜索态：跨模块聚合命中，全部展开
+    if (q) {
+      const groups = [];
+      let hits = 0;
+      MODULES.forEach((m) => {
+        const nameHit = m.name.toLowerCase().indexOf(q.toLowerCase()) !== -1;
+        const filter = (i) => {
+          if (nameHit) return true;
+          const p = m.points[i];
+          return (p.t || '').toLowerCase().indexOf(q.toLowerCase()) !== -1 ||
+                 (p.k || '').indexOf(q) !== -1 ||
+                 (p.s || '').indexOf(q) !== -1 ||
+                 p.d.indexOf(q) !== -1;
+        };
+        const n = m.points.filter((_, i) => filter(i)).length;
+        if (n) { groups.push({ m, filter, n }); hits += n; }
+      });
+
+      if (!groups.length) {
+        content.innerHTML = '<div class="blank"><strong>没有找到「' + esc(q) + '」相关的测试点</strong>' +
+          '换个更短的关键词试试，比如「续传」「幂等」「越权」「超时」。</div>';
+        return;
+      }
+
+      content.innerHTML = '<p class="search-sum">「<b>' + esc(q) + '</b>」命中 <b>' + hits + '</b> 条，分布在 ' + groups.length + ' 个模块</p>' +
+        groups.map((g) => moduleCard(g.m, { collapsible: false, filter: g.filter, q: q, showIntro: false })).join('');
+      return;
+    }
+
+    // 2) 全部模块：折叠卡片
+    if (state.view === 'all') {
+      content.innerHTML = MODULES.map((m) => moduleCard(m, { collapsible: true, open: state.open.has(m.id) })).join('');
+      return;
+    }
+
+    // 3) 单个模块
+    const m = MODULES.filter((x) => x.id === state.view)[0];
+    if (!m) { state.view = 'all'; renderNav(); renderContent(); return; }
+    content.innerHTML =
+      '<div class="crumb"><button class="btn tiny" data-view="all">← 返回全部模块</button></div>' +
+      moduleCard(m, { collapsible: false });
+  }
+
+  function renderAll() {
+    renderNav();
+    renderProgress();
+    renderContent();
+  }
+
+  /* =========================================================================
+     五、交互
+     ========================================================================= */
+  // 切换视图（左侧导航 / 返回按钮共用）
+  document.addEventListener('click', function (e) {
+    const btn = e.target.closest('[data-view]');
+    if (!btn) return;
+    state.view = btn.getAttribute('data-view');
+    closeNav();
+    renderNav();
+    renderContent();
+    window.scrollTo(0, 0);
+  });
+
+  // 折叠 / 展开模块：只切 class，不重渲染，保留滚动位置
+  content.addEventListener('click', function (e) {
+    const head = e.target.closest('.module-head');
+    if (head && !head.classList.contains('static')) {
+      const sec = head.closest('.module');
+      const mid = sec.getAttribute('data-mid');
+      const willOpen = !sec.classList.contains('open');
+      sec.classList.toggle('open', willOpen);
+      head.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      if (willOpen) state.open.add(mid); else state.open.delete(mid);
+      return;
+    }
+
+    // 拖选文字时不触发勾选（label 的默认行为会切换 checkbox，这里拦掉）
+    const item = e.target.closest('.item');
+    if (item) {
+      const sel = window.getSelection();
+      if (sel && !sel.isCollapsed && item.contains(sel.anchorNode)) e.preventDefault();
+    }
+  });
+
+  // 本地更新某个模块卡片右上角的「已掌握 x/y」，避免为了一个数字重渲染整页
+  function refreshPill(mid) {
+    const m = MODULES.filter((x) => x.id === mid)[0];
+    if (!m) return;
+    const dn = countOf(m), total = m.points.length;
+    const pills = document.querySelectorAll('.module[data-mid="' + mid + '"] .m-pill');
+    for (let i = 0; i < pills.length; i++) {
+      pills[i].textContent = dn === total ? '全部掌握' : '已掌握 ' + dn + '/' + total;
+      pills[i].classList.toggle('full', dn === total);
+    }
+  }
+
+  // 勾选测试点
+  content.addEventListener('change', function (e) {
+    const cb = e.target;
+    if (!cb.classList || !cb.classList.contains('cb')) return;
+
+    const id = cb.getAttribute('data-id');
+    const item = cb.closest('.item');
+    if (cb.checked) { done.add(id); item.classList.add('done'); }
+    else { done.delete(id); item.classList.remove('done'); }
+    saveOne(id, cb.checked);
+
+    renderProgress();
+    renderNav();
+    refreshPill(id.split(':')[0]);
+
+    // 过滤「仅未掌握」时，条目需要立刻从列表消失
+    if (state.onlyTodo) renderContent();
+  });
+
+  // 全局工具按钮
+  $('expandAll').addEventListener('click', function () {
+    state.view = 'all';
+    MODULES.forEach((m) => state.open.add(m.id));
+    renderNav();
+    renderContent();
+  });
+
+  $('collapseAll').addEventListener('click', function () {
+    state.view = 'all';
+    state.open.clear();
+    renderNav();
+    renderContent();
+    window.scrollTo(0, 0);
+  });
+
+  $('toggleTodo').addEventListener('click', function () {
+    state.onlyTodo = !state.onlyTodo;
+    this.classList.toggle('active', state.onlyTodo);
+    this.setAttribute('aria-pressed', state.onlyTodo ? 'true' : 'false');
+    this.textContent = state.onlyTodo ? '仅未掌握（开）' : '仅未掌握';
+    renderContent();
+  });
+
+  $('reset').addEventListener('click', function () {
+    if (!done.size) return;
+    if (!window.confirm('确定要清空全部复习进度吗？共 ' + done.size + ' 条已掌握记录会被删除，且无法恢复。')) return;
+    done = new Set();
+    clearAll();
+    renderAll();
+  });
+
+  // 搜索
+  let searchTimer = null;
+  search.addEventListener('input', function () {
+    const v = this.value;
+    $('clearQ').hidden = !v;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(function () {
+      state.q = v;
+      renderContent();
+    }, 120);
+  });
+
+  $('clearQ').addEventListener('click', function () {
+    search.value = '';
+    state.q = '';
+    this.hidden = true;
+    renderContent();
+    search.focus();
+  });
+
+  // 移动端抽屉
+  function openNav() { document.body.classList.add('nav-open'); }
+  function closeNav() { document.body.classList.remove('nav-open'); }
+  $('fab').addEventListener('click', openNav);
+  $('sideClose').addEventListener('click', closeNav);
+  $('mask').addEventListener('click', closeNav);
+
+  // 快捷键
+  document.addEventListener('keydown', function (e) {
+    const tag = (e.target.tagName || '').toLowerCase();
+    const typing = tag === 'input' || tag === 'textarea';
+
+    if (e.key === '/' && !typing) { e.preventDefault(); search.focus(); return; }
+    if (e.key === 'Escape') {
+      if (document.body.classList.contains('nav-open')) { closeNav(); return; }
+      if (search.value) {
+        search.value = ''; state.q = ''; $('clearQ').hidden = true; renderContent();
+      }
+    }
+  });
+
+  /* =========================================================================
+     六、启动：默认展开第一个模块，避免首屏是空的
+     ========================================================================= */
+  if (MODULES.length) state.open.add(MODULES[0].id);
+  renderLegend();
+  renderAll();
+})();
+</script>
+</body>
+</html>
