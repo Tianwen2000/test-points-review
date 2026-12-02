@@ -242,12 +242,18 @@
     .layout{grid-template-columns:1fr;gap:14px;padding:16px 14px 90px}
     .sidebar{
       position:fixed;top:0;left:0;bottom:0;width:286px;max-height:none;
+      /* 关键：必须显式给视口高度，否则抽屉会被 51 项内容撑到屏幕外，
+         自身没有可滚动区域，滑动就落到背后的页面上 */
+      height:100vh;height:100dvh;
+      overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
       border-radius:0;border:0;z-index:60;padding:12px 10px;
       transform:translateX(-102%);transition:transform .18s ease;
       box-shadow:8px 0 30px rgba(15,23,42,.16);
     }
+    /* 打开抽屉时锁住底层页面滚动 */
+    body.nav-open{overflow:hidden}
     body.nav-open .sidebar{transform:none}
-    body.nav-open .mask{display:block}
+    body.nav-open .mask{display:block;touch-action:none;overscroll-behavior:contain}
     .side-close{display:block}
     .side-head{position:sticky;top:0;background:#fff;padding-bottom:10px}
     .fab{
